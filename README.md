@@ -224,7 +224,9 @@ pushes only that directory, and `lein blyg mention` sends webmentions for replie
  :mount         "notes/blyg"                        ; the blyg's directory in site-repo
  :remote        "origin"
  :auto-publish? true                                ; lein watch publishes and pushes
- :quiet-ms      120000}                             ; once #blyg edits are still this long
+ :quiet-ms      120000                              ; once #blyg edits are still this long
+ :author        {:name "You" :bio "…" :avatar "/path/to/me.jpg"  ; merged into blyg.json's author;
+                 :links [{:label "GitHub" :url "https://github.com/you"}]}} ; a local avatar is copied to media/
 ```
 
 `lein blyg` needs a goddinpotty config file (`:blygger :goddinpotty`), from which it reads the

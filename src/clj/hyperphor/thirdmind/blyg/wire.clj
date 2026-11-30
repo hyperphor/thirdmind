@@ -175,7 +175,7 @@
              :note (:note (first (filter #(= version (:version %)) (:changelog entry))))
              :pinned true
              :origin origin
-             :author author
+             :author (some-> author (select-keys [:name :url]))   ; a byline; bio, avatar, links are the manifest's
              :content_md (:content-md pin)
              :content_html (:content-html pin)
              :content_hash (:content-hash pin)}
@@ -276,13 +276,21 @@
          "      <blyg:item>" origin "items/" id ".json</blyg:item>\n"
          "    </item>")))
 
-(defn feed-xml [origin {:keys [title feed-window] :or {feed-window 50}} items]
+(defn avatar-url
+  "Absolute URL of author's :avatar (origin-relative or absolute), or nil."
+  [origin author]
+  (when-let [a (:avatar author)] (if (re-find #"^https?:" a) a (str origin a))))
+
+(defn feed-xml [origin {:keys [title author feed-window] :or {feed-window 50}} items]
   (str "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
        "<rss version=\"2.0\" xmlns:blyg=\"https://blygger.org/ns/0.1\">\n"
        "  <channel>\n"
        "    <title>" (escape-xml title) "</title>\n"
        "    <link>" origin "</link>\n"
-       "    <description>" (escape-xml title) "</description>\n"
+       "    <description>" (escape-xml (or (:bio author) title)) "</description>\n"
+       (when-let [u (avatar-url origin author)]
+         (str "    <image>\n      <url>" (escape-xml u) "</url>\n      <title>" (escape-xml title)
+              "</title>\n      <link>" origin "</link>\n    </image>\n"))
        "    <lastBuildDate>" (rfc822 (overall-updated items)) "</lastBuildDate>\n"
        "    <blyg:level>" (claimed-level items) "</blyg:level>\n"
        "    <blyg:manifest>" origin "blyg.json</blyg:manifest>\n"

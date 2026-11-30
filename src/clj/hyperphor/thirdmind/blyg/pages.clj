@@ -42,8 +42,8 @@
 
 (defn fill
   "template (a live blyg page) with its title, h1 and main content replaced; url, if given, becomes
-  og:url, and item-id the item in its <link rel=alternate>."
-  [template {:keys [title h1 body item-id url]}]
+  og:url, item-id the item in its <link rel=alternate>, and icon (an image URL) the page's icons."
+  [template {:keys [title h1 body item-id url icon]}]
   (let [i (str/index-of template main-open)
         j (str/index-of template main-close)]
     (when-not (and i j (< i j)) (throw (ex-info "template has no recognizable main region" {})))
@@ -51,19 +51,24 @@
         (str/replace-first #"<title>([^<:]*: )?[^<]*</title>" (fn [[_ prefix]] (str "<title>" prefix (h/html title) "</title>")))
         (str/replace-first #"(<meta content=\")[^\"]*(\" name=\"og:title\")" (fn [[_ a b]] (str a (h/html title) b)))
         (cond-> url (str/replace-first #"(<meta content=\")[^\"]*(\" name=\"og:url\")" (fn [[_ a b]] (str a (h/html url) b))))
-        (cond-> item-id (str/replace-first #"items/[0-9a-z]{26}\.json(\" rel=\"alternate\")" (str "items/" item-id ".json$1"))))))
+        (cond-> item-id (str/replace-first #"items/[0-9a-z]{26}\.json(\" rel=\"alternate\")" (str "items/" item-id ".json$1")))
+        ;; feed readers (NetNewsWire, say) take a feed's icon from its home page
+        (cond-> icon (-> (str/replace #"<link [^>]*rel=\"(?:icon|apple-touch-icon)\"[^>]*>|<meta [^>]*name=\"og:image\"[^>]*>" "")
+                         (str/replace-first "</head>" (str (h/html [:link {:rel "icon" :href icon}] [:link {:rel "apple-touch-icon" :href icon}]
+                                                                   [:meta {:name "og:image" :content icon}])
+                                                           "</head>")))))))
 
-(defn archive-html [template origin {:keys [title]} items]
+(defn archive-html [template origin {:keys [title author]} items]
   (let [entries (->> (vals items) (remove #(or (withdrawn? %) (:thread-child? %))) (sort-by :created) reverse)]
     (fill template
-          {:title title :h1 title :url origin
+          {:title title :h1 title :url origin :icon (w/avatar-url origin author)
            :body [:div.blyg
                   [:p.blyg-tagline [:a {:href "https://blygger.org/"} "Blygger"]
                    " is a new medium for public writing. This blyg is my personal feed. Links to existing AMMDI functionality are exploratory."]
                   [:p.blyg-links [:a {:href (str origin "feed.xml")} "RSS"] " · " [:a {:href (str origin "blyg.json")} "JSON manifest"]]
                   (if (seq entries) (map #(card origin %) entries) [:p "Nothing published yet."])]})))
 
-(defn permalink-html [template origin {blyg-title :title} items entry]
+(defn permalink-html [template origin {blyg-title :title author :author} items entry]
   (let [title (if (withdrawn? entry) "withdrawn" (w/entry-title items entry))
         json  (str origin "items/" (:blyg-id entry) ".json")]
     (fill template
@@ -71,6 +76,7 @@
            :h1 (if (and (:title entry) (not (withdrawn? entry))) [:a {:href origin} blyg-title] title)
            :item-id (:blyg-id entry)
            :url (str origin "f/" (:blyg-id entry) "/")
+           :icon (w/avatar-url origin author)
            :body [:div.blyg (card origin entry :permalink? true)
                   [:p [:a {:href json} "JSON"] " · " [:a {:href origin} "Blyg"]]]})))
 

@@ -133,7 +133,12 @@
     (is (str/includes? out "<meta content=\"New &amp; title\" name=\"og:title\""))
     (is (str/includes? out "<div class=\"main\"><h1>H</h1><p>body</p></div></div></div></div><footer>"))
     (is (str/includes? out "items/abcdefghjkmnpqrstvwxyz0123.json\" rel=\"alternate\""))
-    (is (not (str/includes? out "old body")))))
+    (is (not (str/includes? out "old body")))
+    (let [t2  (str/replace tpl "</head>" "<link href=\"old.ico\" rel=\"icon\" /></head>")
+          out (pages/fill t2 {:title "T" :h1 "H" :body [:p "b"] :icon "https://s/blyg/media/me.png"})]
+      (is (str/includes? out "<link href=\"https://s/blyg/media/me.png\" rel=\"apple-touch-icon\" />"))
+      (is (= 1 (count (re-seq #"rel=\"icon\"" out))) "the template's own icon is replaced")
+      (is (= out (pages/fill out {:title "T" :h1 "H" :body [:p "b"] :icon "https://s/blyg/media/me.png"})) "refilling is stable"))))
 
 (deftest diffing
   (let [mk (fn [m] (let [d (.toFile (java.nio.file.Files/createTempDirectory "blyg-d" (make-array java.nio.file.attribute.FileAttribute 0)))]
