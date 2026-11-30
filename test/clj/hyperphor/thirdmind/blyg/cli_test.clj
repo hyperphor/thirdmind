@@ -1,5 +1,7 @@
 (ns hyperphor.thirdmind.blyg.cli-test
-  (:require [clojure.test :refer [deftest is]]
+  (:require [clojure.data.json :as json]
+            [clojure.java.io :as io]
+            [clojure.test :refer [deftest is]]
             [hyperphor.thirdmind.blyg.cli :as cli]))
 
 (deftest goddinpotty-settings
@@ -11,6 +13,19 @@
       (is (= {:base-url "https://s.example/" :site-dir "/out" :state-file nil :main-page nil :exit-tags ["Private" "x" "y"]}
              (cli/goddinpotty-settings f)))
       (finally (.delete f)))))
+
+(deftest manifest-author
+  (let [d (.toFile (java.nio.file.Files/createTempDirectory "blyg-live" (make-array java.nio.file.attribute.FileAttribute 0)))]
+    (try
+      (spit (io/file d "blyg.json") (json/write-str {:site "https://s.example/blyg/" :title "T"
+                                                     :author {:name "Site" :url "https://s.example/blyg/"}}))
+      (spit (io/file d "index.html") "<html><head><title>x</title></head><body><div class=\"col-lg-7\"><div class=\"main\"><h1>x</h1>x</div></div></div></div><footer>f</footer></body></html>")
+      (let [author (fn [& [a]] (:author (json/read-str ((cli/site-files {:items {}} (str d) a) "blyg.json") :key-fn keyword)))]
+        (is (= {:name "Site" :url "https://s.example/blyg/"} (author)) "the live manifest's author carries forward")
+        (is (= {:name "Me" :url "https://s.example/blyg/" :links [{:label "GitHub" :url "https://github.com/me"}]}
+               (author {:name "Me" :links [{:label "GitHub" :url "https://github.com/me"}]}))
+            "config :author is merged over it"))
+      (finally (doseq [x (reverse (file-seq d))] (.delete ^java.io.File x))))))
 
 (deftest parity
   (let [dir    (.toFile (java.nio.file.Files/createTempDirectory "blyg-live" (make-array java.nio.file.attribute.FileAttribute 0)))
