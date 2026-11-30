@@ -175,7 +175,7 @@
              :note (:note (first (filter #(= version (:version %)) (:changelog entry))))
              :pinned true
              :origin origin
-             :author author
+             :author (some-> author (select-keys [:name :url]))   ; a byline; bio, avatar, links are the manifest's
              :content_md (:content-md pin)
              :content_html (:content-html pin)
              :content_hash (:content-hash pin)}
