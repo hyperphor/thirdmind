@@ -211,6 +211,15 @@ details.ask-claude>summary{cursor:pointer} ul.claude{border-left:3px solid #c9b8
              :when (not (.exists dest))]
          (do (io/make-parents dest) (io/copy f dest) n))))
 
+(defn- avatar-media
+  "author with a local :avatar file as [author' {media-name file}], the avatar then a media/ path;
+  any other :avatar (a URL, a media/ path) is left as is."
+  [author]
+  (let [f (some-> (:avatar author) io/file)]
+    (if (and f (.isFile f))
+      (let [n (c/media-name f)] [(assoc author :avatar (str "media/" n)) {n f}])
+      [author {}])))
+
 (defn change-counts [ch] (into (sorted-map) (for [[k v] ch] [k (count v)])))
 
 (defn publish!
@@ -218,10 +227,12 @@ details.ask-claude>summary{cursor:pointer} ul.claude{border-left:3px solid #c9b8
   :state file, and write site files and media to :out and the new state (and :ids-backup, ids store already open), unless refused (possible duplicates,
   without :allow-new?), :dry-run?, or (:skip-unchanged?) nothing changed. Reply targets not yet in
   the state's :remotes are fetched first (:resolve, default remote/resolve-target), even on a dry run.
-  :author is merged over the manifest's author (eg {:links [{:label :url}]}). Returns {:report :changes :status}, status :refused, :dry-run, :unchanged or :written."
+  :author is merged over the manifest's author (eg {:links [{:label :url}]}); its :avatar may be a
+  local image file, copied to media/. Returns {:report :changes :status}, status :refused, :dry-run, :unchanged or :written."
   [{:keys [realm graph goddinpotty state live out ids-backup withdraw? allow-new? dry-run? skip-unchanged? resolve author]
     :or {resolve remote/resolve-target}}]
   (let [old (read-state state)
+        [author avatar] (avatar-media author)
         ctx (content-ctx realm goddinpotty (when graph {:graph-dir graph :origin (:site (live-manifest live))}))
         {new :state report :report} (publish/plan ctx (publish/fetch-remotes ctx old resolve) (w/now-iso) :withdraw? withdraw?)
         ch  (publish/changes old new)
@@ -231,7 +242,7 @@ details.ask-claude>summary{cursor:pointer} ul.claude{border-left:3px solid #c9b8
              (and (seq (:possible-duplicates report)) (not allow-new?)) :refused
              dry-run? :dry-run
              (and skip-unchanged? (not-any? seq (vals ch))) :unchanged
-             :else (do (copy-media! out (select-keys @(:media ctx) (referenced-media (:origin ctx) new)))
+             :else (do (copy-media! out (merge avatar (select-keys @(:media ctx) (referenced-media (:origin ctx) new))))
                        (write-files! out (site-files new live author))
                        (write-state! state new)
                        (when ids-backup (ids/export! realm ids-backup))

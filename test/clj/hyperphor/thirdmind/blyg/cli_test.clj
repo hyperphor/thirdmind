@@ -24,7 +24,13 @@
         (is (= {:name "Site" :url "https://s.example/blyg/"} (author)) "the live manifest's author carries forward")
         (is (= {:name "Me" :url "https://s.example/blyg/" :links [{:label "GitHub" :url "https://github.com/me"}]}
                (author {:name "Me" :links [{:label "GitHub" :url "https://github.com/me"}]}))
-            "config :author is merged over it"))
+            "config :author is merged over it")
+        (spit (io/file d "me.jpg") "JPG")
+        (let [[a m] (#'cli/avatar-media {:name "Me" :avatar (str (io/file d "me.jpg"))})
+              n (first (keys m))]
+          (is (re-matches #"[0-9a-f]{12}-me\.jpg" n))
+          (is (= {:name "Me" :avatar (str "media/" n)} a) "a local avatar file becomes a media/ path")
+          (is (= [{:avatar "media/x.png"} {}] (#'cli/avatar-media {:avatar "media/x.png"})) "anything else is left alone")))
       (finally (doseq [x (reverse (file-seq d))] (.delete ^java.io.File x))))))
 
 (deftest parity
