@@ -32,7 +32,10 @@
                 f (w/surface origin o {"k" p})]
             (is (= {"name" "T" "url" origin} (get (json/read-str (f (str "items/" (:blyg-id p) "/v2.json"))) "author"))
                 "a pin's author is a byline: name and url")
-            (is (= "b" (get-in (json/read-str (f "blyg.json")) ["author" "bio"])) "the manifest keeps the rest"))))
+            (is (= "b" (get-in (json/read-str (f "blyg.json")) ["author" "bio"])) "the manifest keeps the rest")
+            (let [x (w/feed-xml origin (assoc-in o [:author :avatar] "media/me.png") {"k" p})]
+              (is (str/includes? x (str "<image>\n      <url>" origin "media/me.png</url>")) "the avatar is the feed's image")
+              (is (str/includes? x "<description>b</description>") "and the bio its description")))))
       (testing "withdrawal: a tombstone version"
         (let [t (w/withdraw-entry (assoc e2 :stub-of {:id "x"}) "2026-01-03T00:00:00Z")
               j (w/item-json origin t)]
