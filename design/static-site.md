@@ -55,7 +55,7 @@ goddinpotty decides this with a reachability walk (`database/compute-depths`, `b
 - **Entry points:** pages with `public:: true`, pages tagged `#EntryPoint`, the main page, and
   the navbar pages.
 - **Walk:** breadth-first over refs from every included block, stopping at exit points. Exit
-  points are the `:exit-tags`: `Private`, `ExitPoint`, `therapist`, `Tarot`, `cringe` and so on.
+  points are the `:exit-tags`: `Private`, `ExitPoint`,  and so on.
   A block (or page) is exit-tagged if it or one of its direct children carries an exit tag, and
   that hides it and everything under it. So an exit tag in *any* top-level block hides the whole
   page, and `- #Private` as the only child of a block hides that block. A `#Private` on `foo`
