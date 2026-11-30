@@ -1,9 +1,6 @@
-# Ellum
-Claude used anthropic's Java library; I'd rather go through ellum (extending it if needed).
-
 # AskClaude configurability
 
-Related to Ellum use above.
+Claude calls now go through ellum (claude.clj), which already does other providers.
 Should be able to choose Provider and model, and customized Tags
 Should support multiple tags (eg #AskClaude and #AskNeon)
 Should support custom providers like vgr_zirp #AskVGR hah

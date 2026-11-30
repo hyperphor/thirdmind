@@ -3,6 +3,7 @@
 ThirdMind: side process + knowledge store for a Logseq graph. Spec:
 `design/knowos-via-logseq.md`. Persistence is Tunamelt
 (`checkouts/tunamelt` symlink; `lein install` in `../tunamelt` so it resolves).
+Claude calls go through ellum (`com.hyperphor/ellum`, `../ellum`; `lein install` it).
 
 ## Build & Test
 
