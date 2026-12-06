@@ -162,9 +162,26 @@ details.ask-claude>summary{cursor:pointer} ul.claude{border-left:3px solid #c9b8
      :differ  (vec (sort (for [p (keys a) :when (and (b p) (re-find #"\.(json|xml)$" p) (not (same? p)))] p)))}))
 
 (defn- git [repo & args]
-  (let [{:keys [exit out err]} (apply sh/sh "git" "-C" (str repo) args)]
+  (let [[args opts] (split-with string? args)
+        {:keys [exit out err]} (apply sh/sh "git" "-C" (str repo) (concat args opts))]
     (when-not (zero? exit) (throw (ex-info (str "git " (str/join " " args) " failed: " err) {:exit exit})))
     out))
+
+(defn- commit-path!
+  "Commit the index's path, and nothing else staged, onto HEAD. Plumbing, since `git commit -- path`
+  re-reads the work tree, where a case-insensitive disk revives index entries just removed."
+  [repo path message]
+  (let [tmp (java.io.File/createTempFile "thirdmind-index" "")
+        env (assoc (into {} (System/getenv)) "GIT_INDEX_FILE" (str tmp))]
+    (try
+      (.delete tmp)
+      (git repo "read-tree" "HEAD" :env env)
+      (git repo "rm" "-r" "-q" "--cached" "--ignore-unmatch" "--" path :env env)
+      (git repo "update-index" "--index-info" :env env :in (git repo "ls-files" "-s" "--" path))
+      (let [tree   (str/trim (git repo "write-tree" :env env))
+            commit (str/trim (git repo "commit-tree" tree "-p" "HEAD" "-m" message))]
+        (git repo "update-ref" "HEAD" commit))
+      (finally (.delete tmp)))))
 
 (defn- push-branch
   "The branch on remote to push HEAD to: its upstream's, if that's on remote, else the current branch's
@@ -178,11 +195,11 @@ details.ask-claude>summary{cursor:pointer} ul.claude{border-left:3px solid #c9b8
 (defn push!
   "Commit and push only path (eg ammdi/blyg) in repo, to remote. Anything else in the repo,
   staged or not, is left alone. Returns :pushed or :unchanged."
-  [repo path remote]
-  (git repo "add" "--" path)
+  [repo path remote & [message]]
+  (git repo "add" "-A" "--" path)
   (if (str/blank? (git repo "diff" "--cached" "--name-only" "--" path))
     :unchanged
-    (do (git repo "commit" "-q" "-m" (str "Blyg publish " (java.time.LocalDate/now)) "--" path)
+    (do (commit-path! repo path (or message (str "Blyg publish " (java.time.LocalDate/now))))
         (git repo "push" "-q" remote (str "HEAD:refs/heads/" (push-branch repo remote)))
         :pushed)))
 

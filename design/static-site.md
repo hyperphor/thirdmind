@@ -2,6 +2,15 @@
 
 Status: phases 1–3 done (inclusion decisions pending), not yet live. Branch `static-gen`. 2026-11-24.
 
+Cutover (2026-12-03): the live site is ThirdMind's. A ThirdMind build went out by hand on 11-27,
+without a manifest, and left 26 pages tracked in two cases (the server, case-sensitive, served
+both). Now `lein site build --live` writes `:output-dir`, its first run adopting the files there
+(`render/adopt!`, all but `:preserve-dirs`) so later builds delete what they stop writing, and
+renaming a file whose case changed. `lein site push` commits only that dir, untracking names
+not on disk exactly. Release: build `--live`, review the working tree, `lein site push`, then
+`lein blyg mention`. goddinpotty must no longer write the dir; its config still supplies exit
+tags, base URL and the output dir.
+
 ## Goal
 
 ThirdMind should generate the AMMDI site (`hyperphor-git/ammdi`) itself, from its own db.

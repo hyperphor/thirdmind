@@ -5,6 +5,7 @@
   Both take --db path (default the config's, which the watcher builds: rebuild it after parser
   changes) and --rebuild (first ingest the graph afresh into --db)."
   (:require [clojure.java.io :as io]
+            [clojure.java.shell :as sh]
             [clojure.string :as str]
             [hyperphor.thirdmind.blyg.cli :as blyg]
             [hyperphor.thirdmind.blyg.content :as c]
@@ -113,11 +114,37 @@
           :when (and w (not (str/includes? text (str w " "))) (not (str/includes? text w)))]
       [slug u w])))
 
+(defn- live-dir? [opts out]
+  (= (.getCanonicalPath (io/file out)) (some-> (:output-dir opts) io/file .getCanonicalPath)))
+
+(defn push!
+  "Commit (with message, if not blank) and push only the live site dir, in its git repo."
+  [opts message]
+  (let [dir  (io/file (:output-dir opts))
+        top  (:out (sh/sh "git" "-C" (str dir) "rev-parse" "--show-toplevel"))
+        _    (when (str/blank? top) (println (str dir) "isn't in a git repo") (System/exit 1))
+        repo (io/file (str/trim top))
+        path (str (.relativize (.toPath (.getCanonicalFile repo)) (.toPath (.getCanonicalFile dir))))
+        ;; on a case-insensitive disk git still sees claude after the file became Claude: untrack
+        ;; names not on disk exactly, or the server keeps both
+        names   (memoize (fn [^java.io.File d] (set (.list d))))
+        tracked (remove str/blank? (str/split (:out (sh/sh "git" "-C" (str repo) "ls-files" "-z" "--" path)) #"\x00"))
+        stale   (remove #(let [f (io/file repo %)] (some-> (.getParentFile f) names (contains? (.getName f)))) tracked)]
+    (doseq [batch (partition-all 200 stale)]
+      (apply sh/sh "git" "-C" (str repo) "rm" "-q" "--cached" "--" batch))
+    (when (seq stale) (println "Untracked" (count stale) "files not on disk under that exact name"))
+    (println (name (blyg/push! repo path (:remote opts "website")
+                               (if (str/blank? message) (str "Site publish " (java.time.LocalDate/now)) message)))
+             path)))
+
 (def ^:private usage
   "lein site published [--list] | parity [<goddinpotty-output-dir>] [--blocks] | why <page name>[, <page name>...]
-  | build [--out dir]   (default :site :build-dir, else :output-dir; with :goddinpotty set, never its live site)
-  build first syncs the db with the graph (building it if missing), unless --no-sync.
-  all take --db path and --rebuild; diff, verify and push are still to come (design/static-site.md)")
+  | build [--out dir] [--live]   (default :site :build-dir; --live: the live site, :output-dir)
+  | push [message]   commit and push only the live site dir (to :site :remote, default website)
+  build first syncs the db with the graph (building it if missing), unless --no-sync. The first
+  --live build takes over goddinpotty's files there (all but :site :preserve-dirs, default [\"blyg\"]),
+  deleting those it doesn't write.
+  all take --db path and --rebuild; diff and verify are still to come (design/static-site.md)")
 
 (defn- overlap
   "Shared words of two word strings, as a fraction of the longer (1.0 when both are empty)."
@@ -178,7 +205,7 @@
       [w where])))
 
 (defn -main [& args]
-  (when-not (#{"published" "parity" "why" "build"} (first args))
+  (when-not (#{"published" "parity" "why" "build" "push"} (first args))
     (println usage)
     (System/exit 1))
   (let [[cmd & more] args
@@ -192,6 +219,9 @@
         db           (or (second (drop-while #(not= "--db" %) more)) (:db cfg))
         more         (remove #{"--db" db} more)
         more         (if (= cmd "build") more (cons "--no-sync" more))]
+    (when (= cmd "push")
+      (push! opts (str/join " " (remove #(str/starts-with? % "--") more)))
+      (System/exit 0))
     (cond
       (some #{"--rebuild"} more)
       (do (when (= db (:db cfg)) (println "--rebuild needs a --db other than the config's") (System/exit 1))
@@ -212,18 +242,24 @@
             (when (some #{"--list"} more) (run! println (sort (keys (slugs pages))))))
 
         "build"
-        (let [out (or (second (drop-while #(not= "--out" %) more)) (:build-dir opts) (:output-dir opts) "target/site")]
-          ;; while goddinpotty still writes the live site, don't build over it
-          (when (and (get-in cfg [:site :goddinpotty])
-                     (= (.getCanonicalPath (io/file out)) (some-> (:output-dir opts) io/file .getCanonicalPath)))
-            (println "Not building into the live site dir" out "before cutover") (System/exit 1))
+        (let [live? (some #{"--live"} more)
+              out   (or (second (drop-while #(not= "--out" %) more))
+                        (if live? (:output-dir opts) (:build-dir opts)) (:output-dir opts) "target/site")]
+          ;; the live site is written only when asked for
+          (when (and (not live?) (live-dir? opts out))
+            (println "Not building into the live site dir" out "without --live") (System/exit 1))
+          (when live?
+            (when-let [n (render/adopt! out (:preserve-dirs opts ["blyg"]))]
+              (println "Took over" n "files already in" out "(deleted unless rebuilt)")))
           (println (render/build! (render/ctx (:realm cfg) opts inc) out) "→" out))
 
         "why"
-        (let [{:keys [via exit? included]} inc
+        (let [{:keys [via exit? included start]} inc
               aliases (ingest/db-aliases (:realm cfg))
               label (fn [u] (let [o (t/get u), c (some-> (:content o) (str/replace #"\s+" " "))]
-                              (if c (str "  block: " (subs c 0 (min 90 (count c)))) (str "  page: " (:name o)))))]
+                              (str (if c (str "  block (" (:name (t/get (:page o))) "): " (subs c 0 (min 90 (count c))))
+                                         (str "  page: " (:name o)))
+                                   (when-let [why (start u)] (str "  ← starts the walk: " why)))))]
           (doseq [name (map str/trim (str/split (str/join " " (remove #(str/starts-with? % "--") more)) #","))
                   :let [u (ingest/page-uri (:realm cfg) (let [k (ingest/page-key name)] (get aliases k k)))]]
             (println name "→" (cond (nil? (t/get u)) "no such page" (pages u) "PUBLISHED"

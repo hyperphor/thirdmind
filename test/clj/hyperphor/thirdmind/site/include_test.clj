@@ -116,3 +116,19 @@
       (spit (io/file static "default.css") "/* mine */")
       (is (= 1 (:copied (render/build! (assoc ctx :static-dir (str static)) out))))
       (is (= "/* mine */" (page "assets/default.css")) "a :static-dir file replaces the bundled one"))))
+
+(deftest live-takeover
+  (let [opts {:exit-tags ["Private"] :entry-tags ["EntryPoint"] :entry-pages ["Home"] :main-page "Home"}
+        ctx  (render/ctx realm opts (include/published realm opts))
+        out  (.toFile (java.nio.file.Files/createTempDirectory "site-live" (make-array java.nio.file.attribute.FileAttribute 0)))
+        put  #(do (io/make-parents (io/file out %)) (spit (io/file out %) "old"))]
+    (run! put ["home" "Stale" "assets/graphs/Stale.json" "blyg/blyg.json"])
+    (is (= 3 (render/adopt! out ["blyg"])))
+    (is (nil? (render/adopt! out ["blyg"])) "only once")
+    (render/build! ctx out)
+    (let [names (set (.list out))]
+      (is (names "Home") "a page whose old file differs in case gets its own name")
+      (is (not (names "home")))
+      (is (not (names "Stale")) "an old page this build doesn't write is deleted"))
+    (is (not (.exists (io/file out "assets/graphs/Stale.json"))))
+    (is (= "old" (slurp (io/file out "blyg/blyg.json"))) "kept dirs are left alone")))

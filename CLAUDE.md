@@ -20,6 +20,8 @@ lein blyg mention                # webmentions for stubs now live
 lein blyg preview                # #blyg items → target/blyg-preview.html (reads the db only)
 lein site parity [--db x --rebuild]  # published pages vs goddinpotty's output; `lein site why <page>`
 lein site build [--out dir]      # sync the db, render the site (default :build-dir; refuses goddinpotty's live dir)
+lein site build --no-sync --live # into the live dir (:output-dir); the first run takes over goddinpotty's files
+lein site push [message]         # commit + push only the live site dir (untracks stale-case names)
 lein site parity --html          # built pages vs goddinpotty's, plus a hidden-block leak check
 ```
 
