@@ -72,7 +72,7 @@
 (defn blyg-touched?
   "Does diff add, change or remove a block that carries a blyg control tag or sits under one?"
   [realm {:keys [old new]}]
-  (let [tags     (set (for [tg blyg/control-tags] (ingest/page-uri realm (ingest/page-key tg))))
+  (let [tags     (set (for [tg config/control-tags] (ingest/page-uri realm (ingest/page-key tg))))
         tagged?  #(some tags (:tags %))
         under?   (fn [o] (loop [u (:parent o) n 0]
                            (when-let [p (and u (< n 100) (t/get u))]
@@ -83,11 +83,11 @@
     (boolean (some (fn [{o :obj}] (or (tagged? o) (under? o))) changed))))
 
 (defn blyg-publish!
-  "Publish the blyg per config :blygger settings, and push it if anything changed; logs the outcome."
-  [{:keys [realm dir] {:keys [goddinpotty state ids-backup site-repo mount remote author]} :blygger}]
+  "Publish the blyg per config :blygger and :site settings, and push it if anything changed; logs the outcome."
+  [{:keys [realm dir site] {:keys [state ids-backup site-repo mount remote author]} :blygger}]
   (let [site (str site-repo "/" mount)
         {:keys [status changes report]}
-        (blyg/publish! {:realm realm :graph dir :goddinpotty goddinpotty :state state :live site :out site
+        (blyg/publish! {:realm realm :graph dir :site site :state state :live site :out site
                         :ids-backup ids-backup :skip-unchanged? true :author author})]
     (log "blyg publish:" (name status) (if (= status :unchanged) "" (blyg/change-counts changes)))
     (doseq [[uri why] (:skipped report)] (log "blyg: skipped" uri "-" why))
@@ -228,7 +228,8 @@
           db    (or db (str realm ".db"))]
       (t/configure! {:store db :realm realm})
       (reset! log-file "target/watch.log")
-      (start! {:dir dir :realm realm :db db :write? (boolean write?) :blygger (:blygger cfg)})
+      (start! {:dir dir :realm realm :db db :write? (boolean write?) :blygger (:blygger cfg)
+                :site (config/site-settings cfg)})
       (log "Watching" dir "→" db (if write? "(writing: smart URLs, #AskClaude)" "")
            (if (get-in cfg [:blygger :auto-publish?]) "(auto-publishing #blyg)" ""))
       @(promise))))

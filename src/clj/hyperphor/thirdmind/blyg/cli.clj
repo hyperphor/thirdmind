@@ -1,8 +1,9 @@
 (ns hyperphor.thirdmind.blyg.cli
-  "`lein blyg preview <graph-dir> --goddinpotty <config.edn> [--db path] [--out file]`: render every
-  #blyg block to one local HTML page. Reads the db; writes only the preview file.
+  "`lein blyg preview [config.edn] [--out file]`: render every #blyg block to one local HTML page.
+  Reads the db; writes only the preview file.
   `lein blyg parity <state.edn> <live-blyg-dir>`: does wire/surface reproduce a live surface? Read-only.
-  import / publish / diff: see usage. publish writes only to --out and --state."
+  publish / diff: see usage. publish writes only to --out and --state.
+  Site URL, exit tags and published pages come from the config's :site (config/site-settings)."
   (:require [clojure.data.json :as json]
             [clojure.pprint]
             [clojure.edn :as edn]
@@ -12,7 +13,6 @@
             [hiccup.util :refer [raw-string]]
             [hiccup2.core :as h]
             [hyperphor.thirdmind.blyg.content :as c]
-            [hyperphor.thirdmind.blyg.migrate :as migrate]
             [hyperphor.thirdmind.blyg.pages :as pages]
             [hyperphor.thirdmind.blyg.publish :as publish]
             [hyperphor.thirdmind.blyg.remote :as remote]
@@ -23,31 +23,18 @@
             [hyperphor.thirdmind.ingest :as ingest]
             [hyperphor.tunamelt.core :as t]))
 
-(defn goddinpotty-settings
-  "{:base-url :site-dir :state-file :main-page :exit-tags} read from a goddinpotty config (by regex: it uses #include)."
-  [file]
-  (let [s (-> (slurp file) (str/replace #";[^\n]*" "") (str/replace #"#_\s*\"[^\"]*\"" ""))
-        v (fn [k] (second (re-find (re-pattern (str ":" k "\\s+\"([^\"]+)\"")) s)))]
-    {:base-url  (v "real-base-url")
-     :site-dir  (v "output-dir")
-     :state-file (v "state-file")
-     :main-page (v "main-page")
-     :exit-tags (some->> (re-find #"(?s):exit-tags\s*\[(.*?)\]" s) second
-                         (re-seq #"\"([^\"]+)\"") (map second))}))
-
-(def control-tags ["blyg" "blyg-pin" "blyg-reply" "blyg-response"])
 
 (defn candidates
   "Block entries carrying a control tag, newest first when block times are known."
   [realm]
-  (->> (for [tg control-tags
+  (->> (for [tg config/control-tags
              e (t/referrers (ingest/page-uri realm (ingest/page-key tg)) {:attr :tags :type "block"})]
          (select-keys e [:uri :obj]))
        distinct
        (sort-by (fn [{o :obj}] [(- (or (:updated o) 0)) (str (:page o)) (:order o)]))))
 
 (defn- flags [realm o]
-  (for [tg (rest control-tags) :when (some #{(ingest/page-uri realm (ingest/page-key tg))} (:tags o))] tg))
+  (for [tg (rest config/control-tags) :when (some #{(ingest/page-uri realm (ingest/page-key tg))} (:tags o))] tg))
 
 (defn- item-view [ctx realm {:keys [uri obj]}]
   (let [kids   (c/body-children ctx uri)
@@ -76,11 +63,17 @@ details.ask-claude>summary{cursor:pointer} ul.claude{border-left:3px solid #c9b8
 .source-page{font-size:13px;color:#666}
 @media (prefers-color-scheme: dark){body{background:#1b1b1b;color:#ddd}pre{background:#2a2a2a}header{color:#aaa}.kind{color:#eee}.flag{color:#222}}")
 
+(defn- content-ctx
+  "Content ctx for site (config/site-settings): links only to pages in its :output-dir. With media-opts
+  :graph-dir and :origin, images become blyg media."
+  [realm site & [media-opts]]
+  (c/ctx realm (merge {:base-url (:base-url site) :exit-tags (:exit-tags site) :published (c/published-pages (:output-dir site))}
+                      media-opts)))
+
 (defn preview!
-  "Write the preview page for realm to out; returns the number of items."
-  [realm settings out]
-  (let [ctx   (c/ctx realm {:base-url (:base-url settings) :exit-tags (:exit-tags settings)
-                            :published (c/published-pages (:site-dir settings))})
+  "Write the preview page for realm to out; returns the number of items. site: config/site-settings."
+  [realm site out]
+  (let [ctx   (content-ctx realm site)
         items (candidates realm)]
     (io/make-parents (io/file out))
     (spit out (str "<!doctype html>"
@@ -89,7 +82,7 @@ details.ask-claude>summary{cursor:pointer} ul.claude{border-left:3px solid #c9b8
                                    [:title "Blyg preview"] [:style (raw-string css)]]
                             [:body [:h1 "Blyg preview"]
                              [:p (count items) " items, rendered from " realm
-                              ". Links go only to pages in " (:site-dir settings) "."]
+                              ". Links go only to pages in " (:output-dir site) "."]
                              (for [it items] (item-view ctx realm it))]])))
     (count items)))
 
@@ -162,9 +155,26 @@ details.ask-claude>summary{cursor:pointer} ul.claude{border-left:3px solid #c9b8
      :differ  (vec (sort (for [p (keys a) :when (and (b p) (re-find #"\.(json|xml)$" p) (not (same? p)))] p)))}))
 
 (defn- git [repo & args]
-  (let [{:keys [exit out err]} (apply sh/sh "git" "-C" (str repo) args)]
+  (let [[args opts] (split-with string? args)
+        {:keys [exit out err]} (apply sh/sh "git" "-C" (str repo) (concat args opts))]
     (when-not (zero? exit) (throw (ex-info (str "git " (str/join " " args) " failed: " err) {:exit exit})))
     out))
+
+(defn- commit-path!
+  "Commit the index's path, and nothing else staged, onto HEAD. Plumbing, since `git commit -- path`
+  re-reads the work tree, where a case-insensitive disk revives index entries just removed."
+  [repo path message]
+  (let [tmp (java.io.File/createTempFile "thirdmind-index" "")
+        env (assoc (into {} (System/getenv)) "GIT_INDEX_FILE" (str tmp))]
+    (try
+      (.delete tmp)
+      (git repo "read-tree" "HEAD" :env env)
+      (git repo "rm" "-r" "-q" "--cached" "--ignore-unmatch" "--" path :env env)
+      (git repo "update-index" "--index-info" :env env :in (git repo "ls-files" "-s" "--" path))
+      (let [tree   (str/trim (git repo "write-tree" :env env))
+            commit (str/trim (git repo "commit-tree" tree "-p" "HEAD" "-m" message))]
+        (git repo "update-ref" "HEAD" commit))
+      (finally (.delete tmp)))))
 
 (defn- push-branch
   "The branch on remote to push HEAD to: its upstream's, if that's on remote, else the current branch's
@@ -178,20 +188,14 @@ details.ask-claude>summary{cursor:pointer} ul.claude{border-left:3px solid #c9b8
 (defn push!
   "Commit and push only path (eg ammdi/blyg) in repo, to remote. Anything else in the repo,
   staged or not, is left alone. Returns :pushed or :unchanged."
-  [repo path remote]
-  (git repo "add" "--" path)
+  [repo path remote & [message]]
+  (git repo "add" "-A" "--" path)
   (if (str/blank? (git repo "diff" "--cached" "--name-only" "--" path))
     :unchanged
-    (do (git repo "commit" "-q" "-m" (str "Blyg publish " (java.time.LocalDate/now)) "--" path)
+    (do (commit-path! repo path (or message (str "Blyg publish " (java.time.LocalDate/now))))
         (git repo "push" "-q" remote (str "HEAD:refs/heads/" (push-branch repo remote)))
         :pushed)))
 
-(defn- content-ctx
-  "Content ctx from goddinpotty settings; with :graph-dir and :origin, images become blyg media."
-  [realm gp & [media-opts]]
-  (let [s (goddinpotty-settings gp)]
-    (c/ctx realm (merge {:base-url (:base-url s) :exit-tags (:exit-tags s) :published (c/published-pages (:site-dir s))}
-                        media-opts))))
 
 (defn referenced-media
   "Names under origin's media/ that state's items (current content and pins) point at."
@@ -229,11 +233,11 @@ details.ask-claude>summary{cursor:pointer} ul.claude{border-left:3px solid #c9b8
   the state's :remotes are fetched first (:resolve, default remote/resolve-target), even on a dry run.
   :author is merged over the manifest's author (eg {:links [{:label :url}]}); its :avatar may be a
   local image file, copied to media/. Returns {:report :changes :status}, status :refused, :dry-run, :unchanged or :written."
-  [{:keys [realm graph goddinpotty state live out ids-backup withdraw? allow-new? dry-run? skip-unchanged? resolve author]
+  [{:keys [realm graph site state live out ids-backup withdraw? allow-new? dry-run? skip-unchanged? resolve author]
     :or {resolve remote/resolve-target}}]
   (let [old (read-state state)
         [author avatar] (avatar-media author)
-        ctx (content-ctx realm goddinpotty (when graph {:graph-dir graph :origin (:site (live-manifest live))}))
+        ctx (content-ctx realm site (when graph {:graph-dir graph :origin (:site (live-manifest live))}))
         {new :state report :report} (publish/plan ctx (publish/fetch-remotes ctx old resolve) (w/now-iso) :withdraw? withdraw?)
         ch  (publish/changes old new)
         res {:report report :changes ch}]
@@ -269,33 +273,30 @@ details.ask-claude>summary{cursor:pointer} ul.claude{border-left:3px solid #c9b8
 (def ^:private usage
   ["Usage: lein blyg <command> [config.edn] [options]"
    "  config.edn: a ThirdMind config (default: $THIRDMIND_CONFIG, or the one file in config/);"
-   "  its :graph, :db and :blygger settings supply every option below, which override them."
+   "  its :graph, :db and :blygger settings supply every option below, which override them;"
+   "  its :site supplies the site URL, exit tags and site dir (publish, preview)."
    ""
    "  publish [--dry-run] [--allow-new] [--withdraw]   publish #blyg items into the site repo"
    "  push                                             commit and push the blyg dir of the site repo"
    "  mention                                          send webmentions for stubs once they are live"
    "  preview [--out file]                             every #blyg item on one local page"
-   "  import                                           goddinpotty's state → ThirdMind's (once, at cut-over)"
    "  diff <staging-dir> <live-blyg-dir>              compare two blyg dirs"
    "  parity <state.edn> <live-blyg-dir>              does a state reproduce a live surface?"
    ""
-   "  overrides: --goddinpotty file --db path --state file --live dir --out dir --ids-backup file"
-   "             --from file (import) --path p --remote r (push); a graph dir or site repo may"
+   "  overrides: --db path --state file --live dir --out dir --ids-backup file"
+   "             --path p --remote r (push); a graph dir or site repo may"
    "             be given as the first argument"])
 
 (defn- config-opts
   "Option defaults for cmd from config cfg."
   [cmd cfg]
   (let [b    (:blygger cfg)
-        site (when (and (:site-repo b) (:mount b)) (str (:site-repo b) "/" (:mount b)))
-        gp   (:goddinpotty b)]
+        site (when (and (:site-repo b) (:mount b)) (str (:site-repo b) "/" (:mount b)))]
     (into {} (remove (comp nil? val)
                      (case cmd
-                       "publish" {"--goddinpotty" gp "--state" (:state b) "--live" site "--out" site
+                       "publish" {"--state" (:state b) "--live" site "--out" site
                                   "--ids-backup" (:ids-backup b) "--db" (:db cfg)}
-                       "preview" {"--goddinpotty" gp "--db" (:db cfg)}
-                       "import"  {"--goddinpotty" gp "--out" (:state b) "--db" (:db cfg)
-                                  "--from" (some-> gp goddinpotty-settings :state-file)}
+                       "preview" {"--db" (:db cfg)}
                        "push"    {"--path" (:mount b) "--remote" (:remote b)}
                        "mention" {"--state" (:state b) "--live" site}
                        {})))))
@@ -312,9 +313,13 @@ details.ask-claude>summary{cursor:pointer} ul.claude{border-left:3px solid #c9b8
                              (flags a) (recur r (assoc acc a true))
                              :else (recur (rest r) (assoc acc a (first r))))))
         graph (or (first pos) (:graph cfg))
-        pos   (if (and graph (#{"preview" "import" "publish"} cmd)) (cons graph (rest pos)) pos)
+        pos   (if (and graph (#{"preview" "publish"} cmd)) (cons graph (rest pos)) pos)
         pos   (if (= cmd "push") (cons (or (first pos) (get-in cfg [:blygger :site-repo])) (rest pos)) pos)
-        need  (fn [& ks] (when-not (and (first pos) (every? opts ks)) (run! println usage) (System/exit 1)))]
+        need  (fn [& ks] (when-not (and (first pos) (every? opts ks)) (run! println usage) (System/exit 1)))
+        site  (fn [] (let [s (some-> cfg config/site-settings)]
+                       (when-not (and (:base-url s) (:output-dir s))
+                         (println "Needs a config whose :site has :base-url and :output-dir") (System/exit 1))
+                       s))]
     (case cmd
       "parity"
       (let [{:keys [ours live differ]} (parity (first pos) (second pos))]
@@ -340,25 +345,17 @@ details.ask-claude>summary{cursor:pointer} ul.claude{border-left:3px solid #c9b8
           (println (if (seq log) (str (count log) " stub(s) handled, " pending " not live yet") "No webmentions to send."))))
 
       "preview"
-      (do (need "--goddinpotty")
+      (do (need)
           (let [realm (open-db! (first pos) opts)
                 out   (or (opts "--out") "target/blyg-preview.html")]
-            (println "Wrote" (preview! realm (goddinpotty-settings (opts "--goddinpotty")) out) "items to" out)))
-
-      "import"
-      (do (need "--goddinpotty" "--from" "--out")
-          (let [realm (open-db! (first pos) opts)
-                {:keys [state report]} (migrate/import-state (content-ctx realm (opts "--goddinpotty")) (read-state (opts "--from")))]
-            (clojure.pprint/pprint report)
-            (write-state! (opts "--out") state)
-            (println "Wrote" (opts "--out"))))
+            (println "Wrote" (preview! realm (site) out) "items to" out)))
 
       "publish"
-      (do (need "--goddinpotty" "--state" "--live" "--out")
+      (do (need "--state" "--live" "--out")
           (let [realm (open-db! (first pos) opts)
                 _     (when (opts "--ids-backup") (ids/open! (ids/path-for (or (opts "--db") (str realm ".db")))))
                 {:keys [report changes status]}
-                (publish! {:realm realm :graph (first pos) :goddinpotty (opts "--goddinpotty") :state (opts "--state")
+                (publish! {:realm realm :graph (first pos) :site (site) :state (opts "--state")
                            :live (opts "--live") :out (opts "--out") :ids-backup (opts "--ids-backup")
                            :withdraw? (opts "--withdraw") :allow-new? (opts "--allow-new")
                            :dry-run? (opts "--dry-run") :author (get-in cfg [:blygger :author])})]

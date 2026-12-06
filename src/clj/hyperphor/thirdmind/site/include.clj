@@ -26,7 +26,7 @@
 
 (defn compute
   "{:pages #{published page uri} :included #{uri} :hidden #{block uri on a published page, left out}
-  :via {included uri → uri it was reached from} :exit? fn}.
+  :via {included uri → uri it was reached from} :start {starting uri → why} :exit? fn}.
   Entry points: public:: true pages, :entry-pages, and pages tagged with an :entry-tag.
   opts: :realm, :aliases {alias-key page-key}, :exit-tags, :entry-tags, :entry-pages (names),
   :entry-block-tags (names: a block carrying one, and its subtree, less anything exit-tagged, starts the walk)."
@@ -57,12 +57,19 @@
         entry-p  (set (map canon entry-pages))
         bentry   (set (map canon entry-block-tags))
         subtree  (fn sub [u] (when-not (exit-tagged? u) (cons u (mapcat sub (children u)))))
-        starts   (concat
-                  (for [[u o] objs :when (and (page-uri? u) (node? u) (or (entry-p u) (public? o) (tagged? refs entry u)))] u)
-                  (distinct (for [[u o] objs
-                                  :when (and (not (page-uri? u)) (some bentry (concat (:tags o) (:refs o))))
-                                  s (subtree u)]
-                              s)))
+        ;; {start uri → why it starts the walk}
+        start    (merge
+                  (into {} (for [[u o] objs
+                                 :when (and (not (page-uri? u)) (some bentry (concat (:tags o) (:refs o))))
+                                 :let [tag (:name (objs (some bentry (concat (:tags o) (:refs o)))))]
+                                 s (subtree u)]
+                             [s (str "in a #" tag " item")]))
+                  (into {} (for [[u o] objs :when (and (page-uri? u) (node? u))
+                                 :let [why (cond (entry-p u) "an entry page" (public? o) "public:: true"
+                                                 (tagged? refs entry u) "tagged as an entry point")]
+                                 :when why]
+                             [u why])))
+        starts   (keys start)
         nbrs     (fn [u] (concat (children u) (filter node? (refs u)) (ref-by u)
                                  (when-not (page-uri? u) [(:parent (objs u))])))
         ;; via: {uri the node it was reached from}, entry pages mapping to nil
@@ -77,6 +84,7 @@
     {:pages    pages
      :included included
      :via      via
+     :start    start
      :exit?    exit?
      :hidden   (set (for [[u o] objs :when (and (not (page-uri? u)) (pages (:page o)) (not (included u)))] u))}))
 

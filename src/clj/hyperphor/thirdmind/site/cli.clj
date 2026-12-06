@@ -1,10 +1,8 @@
 (ns hyperphor.thirdmind.site.cli
-  "`lein site published [--list]`: pages the site publishes, from the db.
-  `lein site parity [<goddinpotty-output-dir>]`: that set vs the page files goddinpotty wrote. Read-only.
-  parity --blocks also lists blocks we'd show whose text goddinpotty's page lacks.
-  Both take --db path (default the config's, which the watcher builds: rebuild it after parser
-  changes) and --rebuild (first ingest the graph afresh into --db)."
+  "`lein site published | why | build | push | leaks`: the static site, from the db and the config's
+  :site (config/site-settings). See usage."
   (:require [clojure.java.io :as io]
+            [clojure.java.shell :as sh]
             [clojure.string :as str]
             [hyperphor.thirdmind.blyg.cli :as blyg]
             [hyperphor.thirdmind.blyg.content :as c]
@@ -17,47 +15,10 @@
             [hyperphor.thirdmind.watch :as watch]
             [hyperphor.tunamelt.core :as t]))
 
-;;; Pages goddinpotty generates rather than renders from the graph
-(def generated #{"Index" "Map"})
-
-(defn settings
-  "Site settings from a config's :site (include/compute opts among them), filling exit tags, main
-  page, base URL and output dir from goddinpotty's config. Exit tags default to [\"Private\"]."
-  [{:keys [site graph realm blygger]}]
-  (let [gp   (some-> (:goddinpotty site) blyg/goddinpotty-settings)
-        main (or (:main-page site) (:main-page gp))]
-    (merge (dissoc site :goddinpotty)
-           {:exit-tags   (or (:exit-tags site) (:exit-tags gp) ["Private"])
-            :entry-tags  (:entry-tags site ["EntryPoint"])
-            :entry-block-tags (:entry-block-tags site blyg/control-tags)
-            :entry-pages (cons main (:entry-pages site))
-            :main-page   main
-            :base-url    (or (:base-url site) (:base-url gp))
-            :graph-dir   graph
-            :blyg?       (:blyg? site (boolean blygger))
-            :graph-name  (or (:graph-name site) realm)
-            :output-dir  (or (:output-dir site) (:site-dir gp))})))
-
 (defn slugs
   "{slug page-uri} for published page uris."
   [pages]
   (into {} (for [u pages] [(c/slug (:name (t/get u))) u])))
-
-(defn parity
-  "Our published slugs vs dir's page files, matched ignoring case (as macOS's file system does):
-  {:ours n :theirs n :only-ours [slug] :only-theirs [slug] :case [[ours theirs]]}."
-  [pages dir]
-  (let [ours   (set (keys (slugs pages)))
-        ;; slugs drop ".", so a name with one (index.html) isn't a page
-        theirs (set (remove #(or (generated %) (str/includes? % ".")) (c/published-pages dir)))
-        by-lc  (fn [ss] (group-by str/lower-case ss))
-        o (by-lc ours), th (by-lc theirs)]
-    {:ours        (count ours)
-     :theirs      (count theirs)
-     :only-ours   (sort (mapcat o (remove th (keys o))))
-     :only-theirs (sort (mapcat th (remove o (keys th))))
-     :case        (sort (for [[k os] o, :let [ts (th k)] :when (and ts (not= (set os) (set ts)))]
-                          [(str/join " " os) (str/join " " ts)]))}))
 
 (defn- words
   "Lower-case letter/digit runs of s, space-joined."
@@ -87,55 +48,38 @@
                (str/split #" "))]
     (when (>= (count (remove str/blank? ws)) 3) (str/join " " (take n ws)))))
 
-(defn- outline-text
-  "Words of a goddinpotty page's outline: from the main div to the footer (the sidebar, with its
-  incoming links, comes before)."
-  [html]
-  (let [a (str/index-of html "<div class=\"main\"") b (or (str/index-of html "py-5 footer") (count html))]
-    (when a
-      (words (-> (subs html a b) (str/replace #"<[^>]*>" " ")
-                 ;; entities only ever split words here, so any entity is a word break
-                 (str/replace #"&(?:#\d+|#x[0-9a-fA-F]+|[a-zA-Z]+);" " "))))))
+(defn- live-dir? [opts out]
+  (= (.getCanonicalPath (io/file out)) (some-> (:output-dir opts) io/file .getCanonicalPath)))
 
-(defn block-parity
-  "Blocks we'd show on pages both sides publish whose text goddinpotty's page lacks (candidate
-  leaks, or rendering noise): [[slug block-uri words]]."
-  [{:keys [pages hidden]} dir]
-  (let [files (into {} (for [f (c/published-pages dir)] [(str/lower-case f) f]))
-        blocks (group-by (comp :page :obj) (for [p pages, b (t/find "block" {:attrs {:page p}})] b))]
-    (for [[slug p] (sort (slugs pages))
-          :let [f (files (str/lower-case slug))
-                text (some-> f (->> (io/file dir) slurp outline-text) (str " "))]
-          :when text
-          {u :uri o :obj} (blocks p)
-          :when (not (hidden u))
-          :let [w (block-words (str (:content o)))]
-          :when (and w (not (str/includes? text (str w " "))) (not (str/includes? text w)))]
-      [slug u w])))
+(defn push!
+  "Commit (with message, if not blank) and push only the live site dir, in its git repo."
+  [opts message]
+  (let [dir  (io/file (:output-dir opts))
+        top  (:out (sh/sh "git" "-C" (str dir) "rev-parse" "--show-toplevel"))
+        _    (when (str/blank? top) (println (str dir) "isn't in a git repo") (System/exit 1))
+        repo (io/file (str/trim top))
+        path (str (.relativize (.toPath (.getCanonicalFile repo)) (.toPath (.getCanonicalFile dir))))
+        ;; on a case-insensitive disk git still sees claude after the file became Claude: untrack
+        ;; names not on disk exactly, or the server keeps both
+        names   (memoize (fn [^java.io.File d] (set (.list d))))
+        tracked (remove str/blank? (str/split (:out (sh/sh "git" "-C" (str repo) "ls-files" "-z" "--" path)) #"\x00"))
+        stale   (remove #(let [f (io/file repo %)] (some-> (.getParentFile f) names (contains? (.getName f)))) tracked)]
+    (doseq [batch (partition-all 200 stale)]
+      (apply sh/sh "git" "-C" (str repo) "rm" "-q" "--cached" "--" batch))
+    (when (seq stale) (println "Untracked" (count stale) "files not on disk under that exact name"))
+    (println (name (blyg/push! repo path (:remote opts "website")
+                               (if (str/blank? message) (str "Site publish " (java.time.LocalDate/now)) message)))
+             path)))
 
 (def ^:private usage
-  "lein site published [--list] | parity [<goddinpotty-output-dir>] [--blocks] | why <page name>[, <page name>...]
-  | build [--out dir]   (default :site :build-dir, else :output-dir; with :goddinpotty set, never its live site)
-  build first syncs the db with the graph (building it if missing), unless --no-sync.
-  all take --db path and --rebuild; diff, verify and push are still to come (design/static-site.md)")
-
-(defn- overlap
-  "Shared words of two word strings, as a fraction of the longer (1.0 when both are empty)."
-  [a b]
-  (let [fa (frequencies (str/split a #" ")) fb (frequencies (str/split b #" "))
-        n  (max (reduce + (vals fa)) (reduce + (vals fb)))]
-    (if (zero? n) 1.0 (/ (double (reduce + (for [[w k] fa] (min k (get fb w 0))))) n))))
-
-(defn html-parity
-  "Our built pages (in built) vs goddinpotty's (in dir), by outline words: [[slug overlap] ...],
-  worst first, for pages both have."
-  [pages built dir]
-  (let [theirs (into {} (for [f (c/published-pages dir)] [(str/lower-case f) f]))]
-    (sort-by second
-             (for [slug (keys (slugs pages))
-                   :let [g (theirs (str/lower-case slug)) ours (io/file built slug)]
-                   :when (and g (.isFile ours))]
-               [slug (overlap (str (outline-text (slurp ours))) (str (outline-text (slurp (io/file dir g)))))]))))
+  "lein site published [--list] | why <page name>[, <page name>...]
+  | build [--out dir] [--live]   (default :site :build-dir; --live: the live site, :output-dir)
+  | push [message]   commit and push only the live site dir (to :site :remote, default website)
+  | leaks [dir]      unpublished blocks whose text shows in a built page (default the live site)
+  build first syncs the db with the graph (building it if missing), unless --no-sync. The first
+  --live build into a dir with no manifest takes over the files there (all but :site :preserve-dirs, default [\"blyg\"]),
+  deleting those it doesn't write.
+  all take --db path and --rebuild; diff and verify are still to come (design/static-site.md)")
 
 (defn- h64
   "A 64-bit hash of s, from two independent 32-bit ones (too few collisions to matter here)."
@@ -178,7 +122,7 @@
       [w where])))
 
 (defn -main [& args]
-  (when-not (#{"published" "parity" "why" "build"} (first args))
+  (when-not (#{"published" "why" "build" "push" "leaks"} (first args))
     (println usage)
     (System/exit 1))
   (let [[cmd & more] args
@@ -186,12 +130,15 @@
                        [(config/load-config (first more)) (rest more)]
                        [(some-> (config/default-file) config/load-config) more])
         _            (when-not cfg (println "No config (config/*.edn)") (System/exit 1))
-        opts         (settings cfg)
+        opts         (config/site-settings cfg)
         _            (when-not (:main-page opts)
                        (println "No main page: set :site {:main-page \"<page name>\"} in" (:file cfg)) (System/exit 1))
         db           (or (second (drop-while #(not= "--db" %) more)) (:db cfg))
         more         (remove #{"--db" db} more)
         more         (if (= cmd "build") more (cons "--no-sync" more))]
+    (when (= cmd "push")
+      (push! opts (str/join " " (remove #(str/starts-with? % "--") more)))
+      (System/exit 0))
     (cond
       (some #{"--rebuild"} more)
       (do (when (= db (:db cfg)) (println "--rebuild needs a --db other than the config's") (System/exit 1))
@@ -212,18 +159,24 @@
             (when (some #{"--list"} more) (run! println (sort (keys (slugs pages))))))
 
         "build"
-        (let [out (or (second (drop-while #(not= "--out" %) more)) (:build-dir opts) (:output-dir opts) "target/site")]
-          ;; while goddinpotty still writes the live site, don't build over it
-          (when (and (get-in cfg [:site :goddinpotty])
-                     (= (.getCanonicalPath (io/file out)) (some-> (:output-dir opts) io/file .getCanonicalPath)))
-            (println "Not building into the live site dir" out "before cutover") (System/exit 1))
+        (let [live? (some #{"--live"} more)
+              out   (or (second (drop-while #(not= "--out" %) more))
+                        (if live? (:output-dir opts) (:build-dir opts)) (:output-dir opts) "target/site")]
+          ;; the live site is written only when asked for
+          (when (and (not live?) (live-dir? opts out))
+            (println "Not building into the live site dir" out "without --live") (System/exit 1))
+          (when live?
+            (when-let [n (render/adopt! out (:preserve-dirs opts ["blyg"]))]
+              (println "Took over" n "files already in" out "(deleted unless rebuilt)")))
           (println (render/build! (render/ctx (:realm cfg) opts inc) out) "→" out))
 
         "why"
-        (let [{:keys [via exit? included]} inc
+        (let [{:keys [via exit? included start]} inc
               aliases (ingest/db-aliases (:realm cfg))
               label (fn [u] (let [o (t/get u), c (some-> (:content o) (str/replace #"\s+" " "))]
-                              (if c (str "  block: " (subs c 0 (min 90 (count c)))) (str "  page: " (:name o)))))]
+                              (str (if c (str "  block (" (:name (t/get (:page o))) "): " (subs c 0 (min 90 (count c))))
+                                         (str "  page: " (:name o)))
+                                   (when-let [why (start u)] (str "  ← starts the walk: " why)))))]
           (doseq [name (map str/trim (str/split (str/join " " (remove #(str/starts-with? % "--") more)) #","))
                   :let [u (ingest/page-uri (:realm cfg) (let [k (ingest/page-key name)] (get aliases k k)))]]
             (println name "→" (cond (nil? (t/get u)) "no such page" (pages u) "PUBLISHED"
@@ -231,29 +184,11 @@
                      (if (exit? u) "(exit point: journal, or exit-tagged here or above)" ""))
             (when (included u) (doseq [x (take-while some? (iterate via u))] (println (label x))))))
 
-        "parity"
-        (let [dir (or (first (remove #(str/starts-with? % "--") (remove #{(second (drop-while #(not= "--out" %) more))} more))) (:output-dir opts))
-              {:keys [ours theirs only-ours only-theirs case]} (parity pages dir)]
-          (println ours "published by ThirdMind," theirs "by goddinpotty in" dir)
-          (println (count only-ours) "only ThirdMind's:")
-          (doseq [s only-ours] (println "  +" s))
-          (println (count only-theirs) "only goddinpotty's:")
-          (doseq [s only-theirs] (println "  -" s))
-          (println (count case) "differ only in case (ThirdMind's, goddinpotty's):")
-          (doseq [[a b] case] (println "  " a b))
-          (when (some #{"--html"} more)
-            (let [built (or (second (drop-while #(not= "--out" %) more)) (:build-dir opts) "target/site")
-                  ps    (html-parity pages built dir)
-                  ls    (leaks inc (:realm cfg) built)]
-              (println "Outline word overlap with goddinpotty, over" (count ps) "pages: median"
-                       (format "%.3f" (second (nth ps (quot (count ps) 2) [nil 1.0]))) "; below 0.9:")
-              (doseq [[slug x] (take-while #(< (second %) 0.9) ps)] (println (format "   %.3f %s" x slug)))
-              (println (count ls) "unpublished blocks whose words appear in a built page but in no published block (should be 0):")
-              (doseq [[w slugs] ls] (println "  " w "|" (str/join " " slugs)))))
-          (when (some #{"--blocks"} more)
-            (let [missing (block-parity {:pages pages :hidden hidden} dir)]
-              (println (count missing) "blocks we'd show that goddinpotty's page lacks:")
-              (doseq [[slug _ w] missing] (println "  " slug "|" w))))
-          (System/exit (if (or (seq only-ours) (seq only-theirs)) 1 0)))
+        "leaks"
+        (let [built (or (first (remove #(str/starts-with? % "--") more)) (:output-dir opts))
+              ls    (leaks inc (:realm cfg) built)]
+          (println (count ls) "unpublished blocks whose words appear in a page in" built "but in no published block (should be 0):")
+          (doseq [[w slugs] ls] (println "  " w "|" (str/join " " slugs)))
+          (System/exit (if (seq ls) 1 0)))
 
         nil))))

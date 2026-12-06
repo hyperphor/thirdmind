@@ -1,5 +1,5 @@
 (ns hyperphor.thirdmind.blyg.migrate
-  "Import goddinpotty's blyg state (keyed by Logseq block uuid) into ThirdMind's (keyed by block
+  "Test support: how goddinpotty-era state was imported, kept to make realistic frozen entries. Import goddinpotty's blyg state (keyed by Logseq block uuid) into ThirdMind's (keyed by block
   :tmid). Entries keep their content frozen and gain :legacy-uuid; unmatched ones are carried
   under their uuid, untouched (served, never re-derived)."
   (:require [clojure.string :as str]

@@ -15,11 +15,11 @@
 
 (defn- uri-key [uri] (java.net.URLDecoder/decode ^String (subs uri (inc (str/last-index-of uri "/"))) "UTF-8"))
 
-;;; Twin Pages (http://webseitz.fluxent.com/wiki/TwinPages): goddinpotty's fetch cache, read only
+;;; Twin Pages (http://webseitz.fluxent.com/wiki/TwinPages) and tweet embeds: fetch caches in goddinpotty's
+;;; enduro format (:twin-cache, :tweet-cache), read only
 
 (defn read-enduro-cache
-  "{arg value} from one of goddinpotty's one-argument .enduro.d caches (twin-pages-content,
-  embed-twitter), or {} if absent."
+  "{arg value} from a one-argument enduro cache file, or {} if absent."
   [file]
   (if (and file (.isFile (io/file file)))
     (into {} (for [[k v] (edn/read-string (slurp file))] [(first k) v]))
@@ -28,7 +28,7 @@
 ;;; Context
 
 (defn ctx
-  "Render context. inc is site/include's result; settings as site.cli/settings."
+  "Render context. inc is site/include's result; settings as config/site-settings."
   [realm settings {:keys [pages included] :as inc}]
   (let [aliases (ingest/db-aliases realm)
         fetch   (memoize t/get)
@@ -460,6 +460,26 @@
 
 (def manifest-name ".thirdmind-site.edn")
 
+(defn adopt!
+  "Take over a dir another generator wrote: record its files, except under keep (dirs, eg [\"blyg\"]),
+  as the last build's, so the next build! deletes those it doesn't write. No-op if out has a manifest."
+  [out keep]
+  (let [outd (io/file out) mf (io/file outd manifest-name)]
+    (when-not (.isFile mf)
+      (let [base  (.toPath outd)
+            kept? (fn [p] (some #(or (= p %) (str/starts-with? p (str % "/"))) keep))
+            files (for [^java.io.File f (file-seq outd) :when (.isFile f)
+                        :let [p (str (.relativize base (.toPath f)))] :when (not (kept? p))]
+                    p)]
+        (spit mf (pr-str (vec (sort files))))
+        (count files)))))
+
+;; On a case-insensitive disk, writing Foo over an existing foo keeps the name foo, and the
+;; (case-sensitive) server then 404s /Foo: delete the old file first.
+(defn- fix-case! [names ^java.io.File f]
+  (when (and (.exists f) (not ((names (.getParentFile f)) (.getName f))))
+    (io/delete-file f)))
+
 (defn- write-if-changed! [^java.io.File f ^String s]
   (when-not (and (.isFile f) (= s (slurp f)))
     (io/make-parents f)
@@ -490,8 +510,11 @@
         mf      (io/file outd manifest-name)
         before  (if (.isFile mf) (set (edn/read-string (slurp mf))) #{})
         now     (set (concat (keys files) (map first statics) (map first images)))
-        written (count (filter identity (for [[p s] files] (write-if-changed! (io/file outd p) s))))
-        copied  (count (filter identity (for [[p f] (concat statics images)] (copy-if-changed! f (io/file outd p)))))
+        names   (memoize (fn [^java.io.File d] (set (.list d))))
+        written (count (filter identity (for [[p s] files :let [f (io/file outd p)]]
+                                          (do (fix-case! names f) (write-if-changed! f s)))))
+        copied  (count (filter identity (for [[p src] (concat statics images) :let [f (io/file outd p)]]
+                                          (do (fix-case! names f) (copy-if-changed! src f)))))
         ;; on a case-insensitive disk, deleting Index.html would delete index.html
         lower   (set (map str/lower-case now))
         gone    (remove #(or (now %) (lower (str/lower-case %))) before)]
