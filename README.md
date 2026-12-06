@@ -7,7 +7,7 @@ database it can:
 
 - publish the graph, or the parts of it you mark public, as a static website;
 - publish blocks tagged `#blyg` to a [blyg](design/blygger.md) (a microblog of fragments, with
-  an RSS feed and webmentions); for now this needs goddinpotty as well (see [Blyg](#blyg));
+  an RSS feed and webmentions);
 - answer questions you tag `#AskClaude`, writing Claude's answer back into the graph;
 - turn bare URLs you type into `[title](url)` links;
 - serve a local browser view of the graph.
@@ -102,6 +102,7 @@ it links to a published page. Check before you upload the site:
 ```bash
 lein site published --list          # every page that would be published
 lein site why "Some Page"           # whether it's published, and the chain of links that reached it
+lein site leaks [dir]               # unpublished text that shows up in a built page (should be none)
 ```
 
 Links to unpublished pages render as plain text, and blocks hidden by an exit tag are left
@@ -157,8 +158,11 @@ in.
 |---|---|---|
 | `:main-page` | required | Front page; first in the navbar |
 | `:build-dir` | `:output-dir`, else `target/site` | Where `lein site build` writes (`--out dir` overrides) |
-| `:output-dir` | | The live site's directory, if you build somewhere else first |
-| `:base-url` | | The site's public URL, for `og:url` tags |
+| `:output-dir` | | The live site's directory: `lein site build --live` writes it, `lein site push` commits and pushes it, and the blyg links only to pages in it |
+| `:remote` | `"website"` | The git remote `lein site push` pushes to |
+| `:preserve-dirs` | `["blyg"]` | Directories in `:output-dir` the site build leaves alone |
+| `:twin-cache`, `:tweet-cache` | | Twin Pages and tweet-embed caches (goddinpotty's enduro format), read only |
+| `:base-url` | | The site's public URL, for `og:url` tags and the blyg's links |
 | `:exit-tags` | `["Private"]` | Tags that keep a block, its children, or a page off the site |
 | `:entry-tags` | `["EntryPoint"]` | Pages tagged with one of these are published |
 | `:entry-pages` | | More pages to publish and to put in the navbar |
@@ -172,7 +176,6 @@ in.
 | `:static-dir` | | Files to copy into `assets/`, replacing bundled ones of the same name (see [Styling and search](#styling-and-search)) |
 | `:google-analytics` | | A Google Analytics id |
 | `:blyg?` | true when `:blygger` is set | Show a "Blyg" link (to `blyg/`) in the navbar |
-| `:goddinpotty` | | A goddinpotty config to take `:exit-tags`, `:main-page`, `:base-url` and `:output-dir` from. Only for migrating from goddinpotty |
 
 ## Other commands
 
@@ -217,8 +220,7 @@ pushes only that directory, and `lein blyg mention` sends webmentions for replie
 
 ```clojure
 :blygger
-{:goddinpotty   "/path/to/goddinpotty-config.edn"   ; site URL and exit tags
- :state         "/path/to/graph/.thirdmind-blyg-state.edn"
+{:state         "/path/to/graph/.thirdmind-blyg-state.edn"
  :ids-backup    "/path/to/graph/.thirdmind-ids.edn"
  :site-repo     "/path/to/site-repo"
  :mount         "notes/blyg"                        ; the blyg's directory in site-repo
@@ -229,9 +231,8 @@ pushes only that directory, and `lein blyg mention` sends webmentions for replie
                  :links [{:label "GitHub" :url "https://github.com/you"}]}} ; a local avatar is copied to media/
 ```
 
-`lein blyg` needs a goddinpotty config file (`:blygger :goddinpotty`), from which it reads the
-site URL and exit tags, and a goddinpotty-built site, from which it learns which pages are
-published. Until that changes it is only usable alongside goddinpotty.
+`lein blyg` takes the site URL and exit tags from `:site` (`:base-url`, `:exit-tags`), and links
+only to pages present in the live site, `:site :output-dir`.
 
 ## Limits
 

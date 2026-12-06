@@ -21,7 +21,7 @@
   (-> (apply str (remove slug-drop title)) (str/replace #"\s" "-") (str/replace "/" "∕")))
 
 (defn published-pages
-  "Names of the page files in a goddinpotty output dir (what the site publishes)."
+  "Names of the page files in a site's output dir (what the site publishes)."
   [dir]
   (set (for [^java.io.File f (.listFiles (io/file dir))
              :when (and (.isFile f) (not (str/starts-with? (.getName f) ".")))]

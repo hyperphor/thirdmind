@@ -18,11 +18,11 @@ lein blyg publish [--dry-run]    # #blyg items → the site repo's blyg dir (set
 lein blyg push                   # commit + push only that dir
 lein blyg mention                # webmentions for stubs now live
 lein blyg preview                # #blyg items → target/blyg-preview.html (reads the db only)
-lein site parity [--db x --rebuild]  # published pages vs goddinpotty's output; `lein site why <page>`
-lein site build [--out dir]      # sync the db, render the site (default :build-dir; refuses goddinpotty's live dir)
-lein site build --no-sync --live # into the live dir (:output-dir); the first run takes over goddinpotty's files
+lein site published [--list]     # the published set; `lein site why <page>` shows how a page is reached
+lein site build [--out dir]      # sync the db, render the site (default :build-dir; refuses the live dir)
+lein site build --no-sync --live # into the live dir (:output-dir); the release build
 lein site push [message]         # commit + push only the live site dir (untracks stale-case names)
-lein site parity --html          # built pages vs goddinpotty's, plus a hidden-block leak check
+lein site leaks [dir]            # hidden-block leak check over built pages (default the live dir)
 ```
 
 ## Layout
@@ -32,7 +32,8 @@ src/clj/hyperphor/thirdmind/
   parse.clj   — line-based Logseq markdown parser (names, properties, outline, refs)
   ingest.clj  — parsed graph → Tunamelt page/block/file objects; ref/alias resolution;
                 update-file! (incremental, one file) and new-tags
-  config.clj  — per-graph config (demo/config.edn; yours in config/, gitignored): :graph :db :port :write? :blygger {...}
+  config.clj  — per-graph config (demo/config.edn; yours in config/, gitignored): :graph :db :port :write? :site {...} :blygger {...};
+                site-settings (site and blyg both read :site)
   core.clj    — -main: fresh db, ingest, report; outline, most-referenced
   search.clj  — `lein search`: t/search (FTS) hits grouped into pages
   watch.clj   — `lein watch [--write]`: poll graph, sync changed files, run tag handlers,
@@ -48,15 +49,14 @@ src/clj/hyperphor/thirdmind/
   blyg/wire.clj    — protocol 0.3 wire format (ids, hash, versions, tombstones, pins, JSON, feed);
                      pure: `surface` returns {path text}
   blyg/publish.clj — the publisher: #blyg blocks → state entries (by :tmid) → versions
-  blyg/migrate.clj — import goddinpotty's .blyg-state.edn (by Logseq uuid) into ThirdMind's
   blyg/pages.clj   — archive and permalink HTML, filled into the live pages as templates
   blyg/remote.clj  — reply targets fetched (snapshots); webmentions sent
-  blyg/cli.clj     — `lein blyg preview | import | publish | diff | push | mention | parity`
+  blyg/cli.clj     — `lein blyg preview | publish | diff | push | mention | parity`
   site/include.clj — what the site publishes: goddinpotty's entry/exit walk over the db
   site/render.clj  — published pages → HTML in goddinpotty's markup, search index, Index and Map
                      pages, graphs/map.json; build! writes only changes
 resources/site/map.js — client-side page and site maps (Vega) over graphs/map.json
-  site/cli.clj     — `lein site published | parity | why | build` (design/static-site.md)
+  site/cli.clj     — `lein site published | why | build | push | leaks` (design/static-site.md)
   ask_claude.clj  — `… #AskClaude` / `#AskClaudePage` → answer nested under a #AskClaude wrapper (claude.clj: API)
 test/resources/graph — fixture graph covering parser edge cases
 demo/graph — demo graph for the README: one page per site feature; demo/config.edn
@@ -68,4 +68,6 @@ demo/graph — demo graph for the README: one page per site feature; demo/config
 - Watcher tests copy the fixture graph to a temp dir.
 - The real graph is read-only except for `lein watch --write` actions (through graph_write.clj),
   and `lein blyg publish`'s state files in the ammdi repo (`.thirdmind-blyg-state.edn`,
-  `.thirdmind-ids.edn`), as goddinpotty keeps `.blyg-state.edn` there.
+  `.thirdmind-ids.edn`). The site's fetch caches (`.thirdmind-twin-pages.edn`,
+  `.thirdmind-tweets.edn`) live there too, read only. Settings for site and blyg are in the
+  config's `:site` (`config/site-settings`); nothing reads goddinpotty's repo.

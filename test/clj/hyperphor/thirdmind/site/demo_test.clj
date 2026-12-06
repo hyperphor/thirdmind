@@ -4,7 +4,6 @@
             [hyperphor.thirdmind.config :as config]
             [hyperphor.thirdmind.core :as core]
             [hyperphor.thirdmind.ingest :as ingest]
-            [hyperphor.thirdmind.site.cli :as cli]
             [hyperphor.thirdmind.site.include :as include]))
 
 (deftest demo-published-set
@@ -13,7 +12,7 @@
     (try
       (core/fresh-store! (str db) (:realm cfg))
       (ingest/ingest! (:graph cfg) (:realm cfg))
-      (let [{:keys [pages hidden]} (include/published (:realm cfg) (cli/settings cfg))
+      (let [{:keys [pages hidden]} (include/published (:realm cfg) (config/site-settings cfg))
             names (set (map #(java.net.URLDecoder/decode (subs % (inc (.lastIndexOf ^String % "/"))) "UTF-8") pages))]
         (is (every? names ["welcome" "privacy" "formatting" "graphs" "recipes/bread" "open page"
                            "reached from open page" "featured page" "publishing rules"]))

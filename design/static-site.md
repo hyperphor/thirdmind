@@ -8,8 +8,13 @@ both). Now `lein site build --live` writes `:output-dir`, its first run adopting
 (`render/adopt!`, all but `:preserve-dirs`) so later builds delete what they stop writing, and
 renaming a file whose case changed. `lein site push` commits only that dir, untracking names
 not on disk exactly. Release: build `--live`, review the working tree, `lein site push`, then
-`lein blyg mention`. goddinpotty must no longer write the dir; its config still supplies exit
-tags, base URL and the output dir.
+`lein blyg mention`. goddinpotty must no longer write the dir.
+
+2026-12-05: nothing reads goddinpotty's repo any more. Exit tags, base URL, main page and output
+dir are in the config's `:site`, which blyg reads too (`config/site-settings`); the Twin Pages and
+tweet caches were copied into the ammdi repo; `:static-dir` went (its files were the bundled
+ones, but for an unused `roam-itself.css`). `lein site parity` and `lein blyg import` are gone;
+the leak check is `lein site leaks`, and `blyg/migrate.clj` is test support.
 
 ## Goal
 

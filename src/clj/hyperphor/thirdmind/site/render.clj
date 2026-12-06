@@ -15,11 +15,11 @@
 
 (defn- uri-key [uri] (java.net.URLDecoder/decode ^String (subs uri (inc (str/last-index-of uri "/"))) "UTF-8"))
 
-;;; Twin Pages (http://webseitz.fluxent.com/wiki/TwinPages): goddinpotty's fetch cache, read only
+;;; Twin Pages (http://webseitz.fluxent.com/wiki/TwinPages) and tweet embeds: fetch caches in goddinpotty's
+;;; enduro format (:twin-cache, :tweet-cache), read only
 
 (defn read-enduro-cache
-  "{arg value} from one of goddinpotty's one-argument .enduro.d caches (twin-pages-content,
-  embed-twitter), or {} if absent."
+  "{arg value} from a one-argument enduro cache file, or {} if absent."
   [file]
   (if (and file (.isFile (io/file file)))
     (into {} (for [[k v] (edn/read-string (slurp file))] [(first k) v]))
@@ -28,7 +28,7 @@
 ;;; Context
 
 (defn ctx
-  "Render context. inc is site/include's result; settings as site.cli/settings."
+  "Render context. inc is site/include's result; settings as config/site-settings."
   [realm settings {:keys [pages included] :as inc}]
   (let [aliases (ingest/db-aliases realm)
         fetch   (memoize t/get)
