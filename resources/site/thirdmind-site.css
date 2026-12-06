@@ -1,8 +1,131 @@
-/* ThirdMind's adjustments to goddinpotty's css (default.css, hyper-roam.css) for markup that
-   commonmark renders differently: paragraphs inside quotes and blocks. */
+/* ThirdMind's adjustments to goddinpotty's css (default.css, hyper-roam.css). Blyg pages use it too. */
 
+/* Fonts. Body: Optima where installed (Apple devices), else Belleza, a free lookalike, set half a
+   point larger (size-adjust 14/13.5; Google's CSS for it can't carry that, hence the @font-face
+   copies of it). Headings, navbar and sidebar labels: Varela Round. */
+@import url("https://fonts.googleapis.com/css2?family=Varela+Round&display=swap");
+
+@font-face {
+    font-family: "Belleza for Optima";
+    font-display: swap;
+    size-adjust: 103.7%;
+    src: url(https://fonts.gstatic.com/s/belleza/v18/0nkoC9_pNeMfhX4BhcH4ai7oqP4.woff2) format("woff2");
+    unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+@font-face {
+    font-family: "Belleza for Optima";
+    font-display: swap;
+    size-adjust: 103.7%;
+    src: url(https://fonts.gstatic.com/s/belleza/v18/0nkoC9_pNeMfhX4Bhc_4ai7oqP7NiA.woff2) format("woff2");
+    unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+
+body { font-size: 13.5pt; }
+
+:root {
+    --body-face: Optima, "Belleza for Optima", sans-serif;
+    --header-face: "Varela Round", sans-serif;
+    --blyg-card: #fbf6ee;          /* tan, to go with the navbar's amber */
+    --blyg-card-border: #eadcc4;
+}
+
+/* Markup commonmark renders differently: paragraphs inside quotes and blocks */
 blockquote > p:last-child, li.block > div > p:last-child { margin-bottom: 0; }
 blockquote > p { margin-bottom: 0.5em; }
 
 /* "Open in Tine / Logseq" links: only for local viewing (goddinpotty's default.css also hides these) */
 .local { display: none; }
+
+/* Page links read as text, in the body face (the navbar keeps its own) */
+.main .pagelink, .main .empty, .sidebar .pagelink, .sidebar .empty {
+    font-family: inherit;
+    font-size: inherit;
+}
+
+/* Sidebar: every card collapses from its header (sidebar.js) */
+.sidebar .card-header {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    cursor: pointer;
+    user-select: none;
+}
+
+.sidebar .card-header::after {
+    content: "\25BE";              /* ▾ */
+    margin-left: auto;
+    color: #999;
+    font-size: 80%;
+}
+
+.sidebar .card-header:has(.card-header-link)::after { margin-left: 0.25rem; }
+.sidebar .card[data-fixed] .card-header { cursor: default; }
+.sidebar .card[data-fixed] .card-header::after { content: none; }
+
+/* default.css pulls every ul up 65px so #anchors clear the navbar; in a card that put the list
+   over the card's header, taking its clicks. Nothing in the sidebar is an anchor target. */
+.sidebar ul::before { display: none; }
+.sidebar .card-header-link { margin-left: auto; font-size: 80%; }
+
+.sidebar .card.collapsed .card-header::after { content: "\25B8"; }   /* ▸ */
+.sidebar .card.collapsed .card-header { border-bottom: 0; }
+.sidebar .card.collapsed > :not(.card-header),
+.sidebar .card.collapsed #searcht { display: none; }
+
+/* Incoming links: the card's hanging indent (.gp-card-body) is for link lists, not the quoted blocks */
+.incoming ul { text-indent: 0; }
+
+/* Search: label, then the box; results only take room when there are some */
+#searchb { padding: 0; }
+#searcho { margin: 0.5rem 10px; }
+
+
+#searcht {
+    float: none;
+    width: auto;
+    flex: 1;
+    min-width: 0;
+}
+
+/* Blyg */
+.blyg .card {
+    background-color: var(--blyg-card);
+    border-color: var(--blyg-card-border);
+}
+
+/* the wire's newlines between tags shouldn't show */
+.blyg blockquote { white-space: normal; }
+.blyg .item-content p:last-child { margin-bottom: 0; }
+
+/* A thread's own points: plain paragraphs, no bullets */
+.blyg blockquote.blyg-transclusion:not([data-blyg-origin]) {
+    padding-left: 0;
+    margin: 0.5rem 0 0;
+}
+
+.blyg blockquote.blyg-transclusion:not([data-blyg-origin])::before { content: none; }
+
+/* #AskClaude: the summary's paragraph runs inline with its marker; the answer is a callout */
+.blyg details.ask-claude > summary {
+    cursor: pointer;
+    color: #666;
+}
+
+.blyg details.ask-claude > summary > p {
+    display: inline;
+    margin: 0;
+}
+
+.blyg details.ask-claude > summary a { pointer-events: none; }   /* the tag's link would steal the click */
+
+.blyg ul.claude {
+    margin: 0.4rem 0 0.25rem;
+    padding: 0.25rem 0 0.25rem 1rem;
+    border-left: 3px solid #4a7c59;
+    font-size: 90%;
+}
+
+.blyg ul.claude li { display: block; margin-bottom: 0.4rem; }
+
+.blyg .meta-line { margin-top: 0.5rem; }

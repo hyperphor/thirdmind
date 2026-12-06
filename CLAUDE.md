@@ -21,6 +21,7 @@ lein blyg preview                # #blyg items → target/blyg-preview.html (rea
 lein site published [--list]     # the published set; `lein site why <page>` shows how a page is reached
 lein site build [--out dir]      # sync the db, render the site (default :build-dir; refuses the live dir)
 lein site build --no-sync --live # into the live dir (:output-dir); the release build
+lein site serve [--live]         # serve the build (or live) dir locally and open its home page
 lein site push [message]         # commit + push only the live site dir (untracks stale-case names)
 lein site leaks [dir]            # hidden-block leak check over built pages (default the live dir)
 ```
@@ -49,14 +50,17 @@ src/clj/hyperphor/thirdmind/
   blyg/wire.clj    — protocol 0.3 wire format (ids, hash, versions, tombstones, pins, JSON, feed);
                      pure: `surface` returns {path text}
   blyg/publish.clj — the publisher: #blyg blocks → state entries (by :tmid) → versions
-  blyg/pages.clj   — archive and permalink HTML, filled into the live pages as templates
+  blyg/pages.clj   — archive and permalink HTML, filled into the site build's chrome
+                     (assets/blyg-template.html; the live pages if there's none)
   blyg/remote.clj  — reply targets fetched (snapshots); webmentions sent
   blyg/cli.clj     — `lein blyg preview | publish | diff | push | mention | parity`
   site/include.clj — what the site publishes: goddinpotty's entry/exit walk over the db
   site/render.clj  — published pages → HTML in goddinpotty's markup, search index, Index and Map
                      pages, graphs/map.json; build! writes only changes
 resources/site/map.js — client-side page and site maps (Vega) over graphs/map.json
-  site/cli.clj     — `lein site published | why | build | push | leaks` (design/static-site.md)
+resources/site/thirdmind-site.css — fonts and restyling over goddinpotty's default.css; sidebar.js: collapsible cards
+  site/cli.clj     — `lein site published | why | build | serve | push | leaks` (design/static-site.md)
+  site/serve.clj   — the local static server `lein site serve` runs
   ask_claude.clj  — `… #AskClaude` / `#AskClaudePage` → answer nested under a #AskClaude wrapper (claude.clj: API)
 test/resources/graph — fixture graph covering parser edge cases
 demo/graph — demo graph for the README: one page per site feature; demo/config.edn

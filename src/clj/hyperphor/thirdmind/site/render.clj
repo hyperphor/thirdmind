@@ -179,7 +179,7 @@
       [:div.card.my-3 [:h5.card-header "About"] [:div.card-body.minicard-body (outline ctx p)]])))
 
 (def ^:private search-widget
-  [:div.card.my-3
+  [:div.card.my-3 {:data-card "Search" :data-fixed "true"}
    [:h5.card-header [:span#searchh "Search"] [:input#searcht.form-control {:type "text" :onkeyup "keypress(event)"}]]
    [:div#searchb.card-body [:div#searcho]]])
 
@@ -242,7 +242,7 @@
 (defn- twin-widget [ctx name]
   (when-let [html (get (:twins ctx) name)]
     (when-not (re-find #"No twinpages|No Space passed" html)
-      [:div.card.my-3 [:h5.card-header [:a {:href "http://hyperphor.com/ammdi/Twin-Pages"} "Twin Pages"]]
+      [:div.card.my-3 {:data-card "Twin Pages"} [:h5.card-header "Twin Pages" [:a.card-header-link {:href "http://hyperphor.com/ammdi/Twin-Pages"} "What?"]]
        [:div.card-body (raw-string html)]])))
 
 ;;; Dates: block times (times.clj) over the page's shown blocks
@@ -288,13 +288,12 @@
               :integrity "sha384-F3w7mX95PdgyTmZZMECAngseQB83DfGTowi0iMjiWaeVhAn4FJkqJByhZMI3AhiU" :crossorigin "anonymous"}]
       [:link {:rel "stylesheet" :href "assets/default.css"}]
       (for [css (:site-css ctx)] [:link {:rel "stylesheet" :href css}])
+      ;; its fonts come from Google, by @import
       [:link {:rel "stylesheet" :href "assets/thirdmind-site.css"}]
-      [:link {:rel "preconnect" :href "https://fonts.gstatic.com"}]
-      [:link {:rel "stylesheet" :href "https://fonts.googleapis.com/css2?family=EB+Garamond:wght@400;550&display=swap"}]
-      [:link {:rel "stylesheet" :href "https://fonts.googleapis.com/css2?family=Varela+Round:wght@400;600&display=swap"}]
       [:script {:src "https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-chtml-full.js" :type "text/javascript"}]
       [:script {:src "assets/elasticlunr.min.js"}]
       [:script {:src "assets/search.js"}]
+      [:script {:src "assets/sidebar.js"}]
       (when (str/includes? body "twitter-tweet") [:script {:async true :src "https://platform.twitter.com/widgets.js"}])
       head-extra]
      [:body
@@ -307,7 +306,7 @@
            [:li.nav-item [:a.pagelink.nav-link {:href (if (= target "Index") (index-slug ctx) (c/slug target))} label]])]]]
       [:div.container.main
        [:div.row
-        (into [:div.col-md-3.sidebar] (remove nil? widgets))
+        (conj (into [:div.col-md-3.sidebar] (remove nil? widgets)) [:script (raw-string "window.thirdmindSidebar && thirdmindSidebar();")])
         [:div.col-lg-7 [:div.main [:h1 (raw-string title-html)] (raw-string body)]]]]
       [:footer.py-5.footer [:div.container (when-let [c (:colophon ctx)] (into [:p.m-0.text-center.text-white] c))]]
       [:script {:src "https://cdn.jsdelivr.net/npm/bootstrap@5.1.1/dist/js/bootstrap.bundle.min.js"
@@ -321,15 +320,11 @@
         [:script {:src "assets/map.js"}]))
 
 (defn- map-widget [slug]
-  [:div.card.my-3
-   [:h5.card-header
-    [:a {:data-bs-toggle "collapse" :data-bs-target "#mapgraph" :aria-expanded "false"
-         :aria-controls "mapgraph" :onclick "toggleMap();"} "Map"]
-    [:span {:style "float: right; display: flex;"} [:a.pagelink {:href "Map"} "Full"]]]
-   [:div#mapgraph.collapse {:class "show"}
-    [:div.card-body {:style "padding: 2px;"}
-     [:div.graph {:id "pagemap" :style "height: 350px;"}]
-     [:script (raw-string (format "thirdmindPageMap('#pagemap', %s);" (json/write-str slug :escape-slash false)))]]]])
+  [:div.card.my-3 {:data-card "Map"}
+   [:h5.card-header "Map" [:a.pagelink.card-header-link {:href "Map"} "Full"]]
+   [:div#mapgraph.card-body {:style "padding: 2px;"}
+    [:div.graph {:id "pagemap" :style "height: 350px;"}]
+    [:script (raw-string (format "thirdmindPageMap('#pagemap', %s);" (json/write-str slug :escape-slash false)))]]])
 
 (defn- logseq-url [ctx name]
   (str "logseq://graph/" (:graph-name ctx) "?page=" (java.net.URLEncoder/encode (str name) "UTF-8")))
@@ -348,8 +343,8 @@
                                     [:span.local " " [:a {:href (r/tine-url name)} "Open in Tine"] " · " [:a {:href (logseq-url ctx name)} "Open in Logseq"]]
                                     [:hr] (outline ctx page) [:hr]]
                        :head-extra vega-head
-                       :widgets    [(about-widget ctx) search-widget (contents-widget ctx page) (map-widget slug)
-                                    (page-tree-widget ctx page) (incoming-widget ctx page) (twin-widget ctx name)]})))))
+                       :widgets    [search-widget (about-widget ctx) (contents-widget ctx page) (incoming-widget ctx page)
+                                    (map-widget slug) (page-tree-widget ctx page) (twin-widget ctx name)]})))))
 
 ;;; Site-wide: the search index (assets/index.js, read by search.js and the Index page's grid.js)
 ;;; and the Index page
@@ -391,7 +386,7 @@
                      :contents [:div#myGrid {:style "height:800px;"}]
                      :head-extra (list [:script {:src "https://cdn.jsdelivr.net/npm/ag-grid-community/dist/ag-grid-community.min.js"}]
                                        [:script {:src "assets/grid.js"}])
-                     :widgets [(about-widget ctx) search-widget]}))))
+                     :widgets [search-widget (about-widget ctx)]}))))
 
 (def default-graph-exclude
   "Tags left off maps: they link everything that uses them (goddinpotty's :graph-exclude-tags)."
@@ -429,6 +424,14 @@
 
 ;;; Files
 
+(def blyg-template
+  "The blyg's page chrome (blyg/pages.clj fills it): this site's frame with its About and Search."
+  "assets/blyg-template.html")
+
+(defn- blyg-template-html [ctx]
+  (str (h/html (layout ctx {:title "Blyg" :title-html "" :slug "blyg/" :contents ""
+                            :widgets [search-widget (about-widget ctx)]}))))
+
 (defn- index-html [ctx]
   (str (h/html [:meta {:http-equiv "refresh" :content (str "0; url=" (c/slug (:main-page ctx)))}])))
 
@@ -444,14 +447,15 @@
 ;;; From goddinpotty (default.css with its .imga fix); elasticlunr is MIT, its header kept
 (def ^:private bundled
   ["default.css" "hyper-roam.css" "external-link.svg" "search.js" "elasticlunr.min.js" "grid.js"
-   "map.js" "thirdmind-site.css"])
+   "map.js" "thirdmind-site.css" "sidebar.js"])
 
 (defn outputs
   "{path html} for the whole site, less copied files. Page files get :page-suffix (eg \".html\"); links don't."
   [{sfx :page-suffix :as ctx}]
   ;; .nojekyll: GitHub Pages would otherwise drop files starting with _ (eg __Erlebnis__)
-  (into (into {"index.html" (index-html ctx) ".nojekyll" "" "assets/index.js" (search-index ctx)
-               "graphs/map.json" (map-data ctx)}
+  (into (into (cond-> {"index.html" (index-html ctx) ".nojekyll" "" "assets/index.js" (search-index ctx)
+                       "graphs/map.json" (map-data ctx)}
+                (:blyg? ctx) (assoc blyg-template (blyg-template-html ctx)))
               (for [f bundled] [(str "assets/" f) (slurp (io/resource (str "site/" f)))]))
         (for [[path html] (concat (for [[p slug] (:slugs ctx)] [slug (page-html ctx p)])
                                   ;; a graph page named Index or Map would be overwritten: the generated one wins

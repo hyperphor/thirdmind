@@ -92,31 +92,6 @@ function displayResults(results) {
 }
     
 // Following code is not search related, just here for convenience
-// Persist collaps state of map
-
-function maybeOpenMap() {
-    var open = sessionStorage.getItem('map') == 'true';
-    // var open = true;
-    if (open) {
-	document.getElementById('mapgraph').classList.add("show");
-    }
-}
-
-document.addEventListener("DOMContentLoaded", maybeOpenMap);
-
-function toggleMap() {
-    var saved = sessionStorage.getItem('map');
-    var open = null;
-    if (saved == null) {
-	var map = document.getElementById("mapgraph");
-	open = (map.getAttribute("class") == 'show');	
-    } else {
-	open = saved == 'true';
-    }
-    console.log('map is', open);
-    sessionStorage.setItem('map', !open);
-}
-
 // Also not search related: Expose elements tagged "local" if we are running from a local server
 function exposeLocals() {
     var locals = document.getElementsByClassName("local");

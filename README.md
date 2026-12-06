@@ -69,9 +69,10 @@ demo describes as unpublished are missing, and so are the private blocks.
 3. Copy the build directory to your web host. If the host is GitHub Pages, Netlify or
    Cloudflare Pages, set `:page-suffix ".html"` (see [Page files](#page-files)).
 
-   To look at the site locally, set `:page-suffix ".html"` and use a static server that serves
-   `/Foo` from `Foo.html`, such as `npx serve target/site`. (`lein serve` is a different thing:
-   a live view of the whole graph, not the built site.)
+   To look at the site locally, run `lein site serve`: it serves the build directory on a free
+   local port (or `:serve-port`) and opens the home page in your browser; `--live` serves
+   `:output-dir` instead, `--out dir` any other build. (`lein serve` is a different thing: a live
+   view of the whole graph, not the built site.)
 
 Commands look for the config in this order: a path given as the first argument
 (`lein site build config/mysite.edn`), then `$THIRDMIND_CONFIG`, then the only `.edn` file
@@ -160,6 +161,7 @@ in.
 | `:build-dir` | `:output-dir`, else `target/site` | Where `lein site build` writes (`--out dir` overrides) |
 | `:output-dir` | | The live site's directory: `lein site build --live` writes it, `lein site push` commits and pushes it, and the blyg links only to pages in it |
 | `:remote` | `"website"` | The git remote `lein site push` pushes to |
+| `:serve-port` | any free port | The port `lein site serve` uses |
 | `:preserve-dirs` | `["blyg"]` | Directories in `:output-dir` the site build leaves alone |
 | `:twin-cache`, `:tweet-cache` | | Twin Pages and tweet-embed caches (goddinpotty's enduro format), read only |
 | `:base-url` | | The site's public URL, for `og:url` tags and the blyg's links |

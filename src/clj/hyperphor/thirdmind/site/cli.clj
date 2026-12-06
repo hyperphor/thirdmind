@@ -1,5 +1,5 @@
 (ns hyperphor.thirdmind.site.cli
-  "`lein site published | why | build | push | leaks`: the static site, from the db and the config's
+  "`lein site published | why | build | serve | push | leaks`: the static site, from the db and the config's
   :site (config/site-settings). See usage."
   (:require [clojure.java.io :as io]
             [clojure.java.shell :as sh]
@@ -11,6 +11,7 @@
             [hyperphor.thirdmind.ingest :as ingest]
             [hyperphor.thirdmind.site.include :as include]
             [hyperphor.thirdmind.site.render :as render]
+            [hyperphor.thirdmind.site.serve :as serve]
             [hyperphor.thirdmind.times :as times]
             [hyperphor.thirdmind.watch :as watch]
             [hyperphor.tunamelt.core :as t]))
@@ -71,9 +72,33 @@
                                (if (str/blank? message) (str "Site publish " (java.time.LocalDate/now)) message)))
              path)))
 
+(defn- arg [more flag] (second (drop-while #(not= flag %) more)))
+
+(defn- site-dir
+  "The dir build writes and serve serves: --out, else --live's :output-dir, else :build-dir."
+  [opts more]
+  (or (arg more "--out") (if (some #{"--live"} more) (:output-dir opts) (:build-dir opts)) (:output-dir opts) "target/site"))
+
+(defn serve!
+  "Serve dir locally, open its home page in a browser, and run until killed."
+  [dir port]
+  (when-not (.isFile (io/file dir "index.html"))
+    (println "No site in" dir "(lein site build first)") (System/exit 1))
+  (let [s   (serve/start! dir port)
+        url (str "http://localhost:" (serve/port s) "/")]
+    (println "Serving" dir (str "(built " (some-> (io/file dir render/manifest-name) .lastModified java.time.Instant/ofEpochMilli
+                                                  (.atZone (java.time.ZoneId/systemDefault)) .toLocalDateTime (.withNano 0))
+                                ")")
+             "at" url "(Ctrl-C to stop)")
+    (try (sh/sh "open" url)
+         (catch Exception _ (try (.browse (java.awt.Desktop/getDesktop) (java.net.URI. url)) (catch Exception _ nil))))
+    @(promise)))
+
 (def ^:private usage
   "lein site published [--list] | why <page name>[, <page name>...]
   | build [--out dir] [--live]   (default :site :build-dir; --live: the live site, :output-dir)
+  | serve [--out dir] [--live] [--port n]   serve what build wrote there and open it in a browser
+                                            (port default :site :serve-port, else any free one)
   | push [message]   commit and push only the live site dir (to :site :remote, default website)
   | leaks [dir]      unpublished blocks whose text shows in a built page (default the live site)
   build first syncs the db with the graph (building it if missing), unless --no-sync. The first
@@ -122,7 +147,7 @@
       [w where])))
 
 (defn -main [& args]
-  (when-not (#{"published" "why" "build" "push" "leaks"} (first args))
+  (when-not (#{"published" "why" "build" "serve" "push" "leaks"} (first args))
     (println usage)
     (System/exit 1))
   (let [[cmd & more] args
@@ -139,6 +164,8 @@
     (when (= cmd "push")
       (push! opts (str/join " " (remove #(str/starts-with? % "--") more)))
       (System/exit 0))
+    (when (= cmd "serve")
+      (serve! (site-dir opts more) (parse-long (or (arg more "--port") (str (:serve-port opts 0))))))
     (cond
       (some #{"--rebuild"} more)
       (do (when (= db (:db cfg)) (println "--rebuild needs a --db other than the config's") (System/exit 1))
@@ -160,8 +187,7 @@
 
         "build"
         (let [live? (some #{"--live"} more)
-              out   (or (second (drop-while #(not= "--out" %) more))
-                        (if live? (:output-dir opts) (:build-dir opts)) (:output-dir opts) "target/site")]
+              out   (site-dir opts more)]
           ;; the live site is written only when asked for
           (when (and (not live?) (live-dir? opts out))
             (println "Not building into the live site dir" out "without --live") (System/exit 1))
