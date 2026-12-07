@@ -48,16 +48,22 @@
             :tweets (into {} (for [[u v] (read-enduro-cache (:tweet-cache settings)) :when (string? v)]
                                [u (str/trim (str/replace v #"<script[^>]*></script>" ""))]))})))
 
-(defn- page-href [{:keys [canon slugs]} name] (slugs (canon name)))
+(defn href
+  "The link to the page file named slug: slug itself, or with :suffix-links? slug and :page-suffix,
+  so links work in a site opened from disk (no server to map Foo to Foo.html)."
+  [ctx slug]
+  (when slug (str slug (when (:suffix-links? ctx) (:page-suffix ctx)))))
+
+(defn- page-href [{:keys [canon slugs] :as ctx} name] (href ctx (slugs (canon name))))
 
 (defn anchor
   "A block's anchor: its id:: if it has one (as goddinpotty's pages use), else its ThirdMind id."
   [uri obj]
   (let [k (uri-key uri)] (if (str/includes? k "~") (or (:tmid obj) k) k)))
 
-(defn- block-href [{:keys [realm fetch slugs shown?]} id]
+(defn- block-href [{:keys [realm fetch slugs shown?] :as ctx} id]
   (let [u (ingest/block-uri realm id)]
-    (when (shown? u) (str (slugs (:page (fetch u))) "#" (anchor u (fetch u))))))
+    (when (shown? u) (str (href ctx (slugs (:page (fetch u)))) "#" (anchor u (fetch u))))))
 
 ;;; Blocks
 
@@ -188,7 +194,7 @@
 (defn- page-link [ctx uri & [text]]
   (let [o ((:fetch ctx) uri)]
     (if-let [s ((:slugs ctx) uri)]
-      [:a.pagelink {:href s} (raw-string (r/title-html (or text (:name o))))]
+      [:a.pagelink {:href (href ctx s)} (raw-string (r/title-html (or text (:name o))))]
       [:span.empty (or text (:name o))])))
 
 (defn- about-widget [ctx]
@@ -297,7 +303,7 @@
       [:meta {:charset "utf-8"}]
       [:meta {:name "viewport" :content "width=device-width, initial-scale=1.0"}]
       [:meta {:name "og:type" :content "article"}]
-      [:meta {:name "og:url" :content (str (:base-url ctx) slug)}]
+      [:meta {:name "og:url" :content (str (:base-url ctx) (href ctx slug))}]
       [:meta {:name "og:title" :content title}]
       [:meta {:name "og:description" :content (or (:description ctx) title)}]
       (when image [:meta {:name "og:image" :content image}])
@@ -318,11 +324,11 @@
      [:body
       [:nav.navbar.navbar-expand-lg.navbar-dark.bg-dork.fixed-top
        [:div.container.navbar-x
-        [:a.pagelink.navbar-brand {:href (c/slug (:main-page ctx))} (:main-page ctx)]
+        [:a.pagelink.navbar-brand {:href (href ctx (c/slug (:main-page ctx)))} (:main-page ctx)]
         [:ul.navbar-nav.ml-auto
          (when (:blyg? ctx) [:li.nav-item [:a.pagelink.nav-link {:href "blyg/"} "Blyg"]])
          (for [[label target] (:navbar ctx)]
-           [:li.nav-item [:a.pagelink.nav-link {:href (if (= target "Index") (index-slug ctx) (c/slug target))} label]])]]]
+           [:li.nav-item [:a.pagelink.nav-link {:href (href ctx (if (= target "Index") (index-slug ctx) (c/slug target)))} label]])]]]
       [:div.container.main
        [:div.row
         (into [:div.col-md-3.sidebar] (remove nil? widgets))
@@ -338,22 +344,22 @@
         [:script {:src "https://cdn.jsdelivr.net/npm/vega-embed@6.17.0"}]
         [:script {:src "assets/map.js"}]))
 
-(defn- map-widget [slug]
+(defn- map-widget [ctx slug]
   [:div.card.my-3
    [:h5.card-header
     [:a {:data-bs-toggle "collapse" :data-bs-target "#mapgraph" :aria-expanded "false"
          :aria-controls "mapgraph" :onclick "toggleMap();"} "Map"]
-    [:span {:style "float: right; display: flex;"} [:a.pagelink {:href "Map"} "Full"]]]
+    [:span {:style "float: right; display: flex;"} [:a.pagelink {:href (href ctx "Map")} "Full"]]]
    [:div#mapgraph.collapse {:class "show"}
     [:div.card-body {:style "padding: 2px;"}
      [:div.graph {:id "pagemap" :style "height: 350px;"}]
-     [:script (raw-string (format "thirdmindPageMap('#pagemap', %s);" (json/write-str slug :escape-slash false)))]]]])
+     [:script (raw-string (format "thirdmindPageMap('#pagemap', %s);" (json/write-str (href ctx slug) :escape-slash false)))]]]])
 
 (defn- logseq-url [ctx name]
   (str "logseq://graph/" (:graph-name ctx) "?page=" (java.net.URLEncoder/encode (str name) "UTF-8")))
 
 (defn page-html
-  "The HTML file for published page uri."
+  "The HTML file for published page uri. :map-widget? false leaves out the sidebar map."
   [ctx page]
   (let [o    ((:fetch ctx) page)
         name (:name o)
@@ -365,8 +371,9 @@
                        :contents   [:div [:div (date-range ctx page)]
                                     [:span.local " " [:a {:href (r/tine-url name)} "Open in Tine"] " · " [:a {:href (logseq-url ctx name)} "Open in Logseq"]]
                                     [:hr] (outline ctx page) [:hr]]
-                       :head-extra vega-head
-                       :widgets    [(about-widget ctx) search-widget (contents-widget ctx page) (map-widget slug)
+                       :head-extra (when (:map-widget? ctx true) vega-head)
+                       :widgets    [(about-widget ctx) search-widget (contents-widget ctx page)
+                                    (when (:map-widget? ctx true) (map-widget ctx slug))
                                     (page-tree-widget ctx page) (incoming-widget ctx page) (twin-widget ctx name)]})))))
 
 ;;; Site-wide: the search index (assets/index.js, read by search.js and the Index page's grid.js)
@@ -396,7 +403,7 @@
              (let [o    (fetch p)
                    body (plain (str (h/html (outline ctx p))))
                    ts   (keep (comp :updated :obj) (filter #(shown? (:uri %)) (blocks p)))]
-               (cond-> {:id i :url slug :title (r/title-text (:name o)) :body body
+               (cond-> {:id i :url (href ctx slug) :title (r/title-text (:name o)) :body body
                         :depth (ds p) :size (count body)}
                  (seq (:alias o)) (assoc :alias (str/join " " (:alias o)))
                  (seq ts)         (assoc :date (iso-day (apply max ts))))))
@@ -432,7 +439,7 @@
                      [(min a b) (max a b)]))
         nbrs  (reduce (fn [v [a b]] (-> v (update a conj b) (update b conj a))) (vec (repeat (count pages) [])) edges)]
     (json/write-str
-     {:nodes (for [p pages] {:name (r/title-text (:name (fetch p))) :link (slugs p) :depth (ds p) :entry (zero? (ds p))})
+     {:nodes (for [p pages] {:name (r/title-text (:name (fetch p))) :link (href ctx (slugs p)) :depth (ds p) :entry (zero? (ds p))})
       :nbrs  (map sort nbrs)}
      :escape-slash false)))
 
@@ -448,7 +455,7 @@
 ;;; Files
 
 (defn- index-html [ctx]
-  (str (h/html [:meta {:http-equiv "refresh" :content (str "0; url=" (c/slug (:main-page ctx)))}])))
+  (str (h/html [:meta {:http-equiv "refresh" :content (str "0; url=" (href ctx (c/slug (:main-page ctx))))}])))
 
 (def ^:private asset-ref-re #"\]\(\.\./assets/([^)\n]+)\)")
 
@@ -465,7 +472,8 @@
    "map.js" "thirdmind-site.css"])
 
 (defn outputs
-  "{path html} for the whole site, less copied files. Page files get :page-suffix (eg \".html\"); links don't."
+  "{path html} for the whole site, less copied files. Page files get :page-suffix (eg \".html\"); links
+  don't, unless :suffix-links? (see href)."
   [{sfx :page-suffix :as ctx}]
   ;; .nojekyll: GitHub Pages would otherwise drop files starting with _ (eg __Erlebnis__)
   (into (into {"index.html" (index-html ctx) ".nojekyll" "" "assets/index.js" (search-index ctx)

@@ -101,7 +101,15 @@
       (is (contains? o "Home.html") ":page-suffix names page files")
       (is (contains? o "All-Pages.html") "the Index page, not Index.html (index.html on a case-insensitive disk)")
       (is (re-find #"href=\"All-Pages\"" (o "Home.html")) "a navbar link to Index follows it"))
+    (let [o (render/outputs (assoc ctx :page-suffix ".html" :suffix-links? true :navbar [["All Pages" "Index"]]))]
+      (is (re-find #"href=\"All-Pages.html\"" (o "Home.html")) ":suffix-links? links carry the suffix")
+      (is (re-find #"<a class=\"pagelink\" href=\"Home.html\">Home</a>" (o "Linked.html")))
+      (is (re-find #"url=Home.html" (o "index.html")))
+      (is (re-find #"\"url\":\"Linked.html\"" (o "assets/index.js")))
+      (is (re-find #"\"link\":\"Linked.html\"" (o "graphs/map.json"))))
     (is (re-find #"thirdmindPageMap\('#pagemap', \"Linked\"\)" (page "Linked")))
+    (is (not (re-find #"pagemap|vega" (render/page-html (assoc ctx :map-widget? false) ((:canon ctx) "Linked"))))
+        ":map-widget? false leaves out the sidebar map")
     (let [{:keys [nodes nbrs]} (clojure.data.json/read-str (page "graphs/map.json") :key-fn keyword)
           links (set (map :link nodes))]
       (is (links "Home"))
