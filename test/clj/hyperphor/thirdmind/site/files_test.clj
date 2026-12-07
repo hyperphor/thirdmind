@@ -95,5 +95,14 @@
           (is (= ["file:///no/such/file.html"] (:missing r))))
         (is (not (.exists (io/file out "linked-files" "secret"))) "files linked only from hidden blocks aren't copied")
         (is (= {:written 0 :copied 0 :deleted 0} (select-keys (render/build! ctx out) [:written :copied :deleted]))
-            "a second build changes nothing"))
+            "a second build changes nothing")
+        (testing ":zip"
+          (let [z  (str (io/file out "site.zip"))
+                r  (render/build! (assoc ctx :zip z) out)
+                es (with-open [zf (java.util.zip.ZipFile. z)] (set (map #(.getName %) (enumeration-seq (.entries zf)))))]
+            (is (= z (:zip r)) "written when missing, though nothing else changed")
+            (is (es (str (.getName out) "/Home")))
+            (is (es (str (.getName out) "/linked-files/" (.getName src) "/docs/report.html")))
+            (is (not-any? #(str/includes? % ".thirdmind-site") es))
+            (is (nil? (:zip (render/build! (assoc ctx :zip z) out))) "not rewritten when nothing changed"))))
       (finally (core/delete-store-files! db) (run! rm-rf [src graph out])))))

@@ -521,10 +521,26 @@
     (.setLastModified dst (.lastModified src))
     true))
 
+(defn zip!
+  "Write zip-file holding the files at paths (relative to out) under a folder named for out."
+  [out paths zip-file]
+  (let [outd (io/file out) top (.getName (.getCanonicalFile outd)) zf (io/file zip-file)
+        tmp  (io/file (str zip-file ".tmp"))]
+    (io/make-parents zf)
+    (with-open [z (java.util.zip.ZipOutputStream. (io/output-stream tmp))]
+      (doseq [p (sort paths) :let [f (io/file outd p)] :when (.isFile f)]
+        (.putNextEntry z (doto (java.util.zip.ZipEntry. (str top "/" p)) (.setTime (.lastModified f))))
+        (io/copy f z)
+        (.closeEntry z)))
+    (java.nio.file.Files/move (.toPath tmp) (.toPath zf)
+                              (into-array java.nio.file.CopyOption [java.nio.file.StandardCopyOption/REPLACE_EXISTING]))
+    (str zf)))
+
 (defn build!
   "Write the site into out: pages, index.html and bundled assets if changed, statics from :static-dir
   and referenced graph images into assets/, local files that file: links reach into :linked-files-dir
   (default linked-files/); delete what the previous build (out's manifest) wrote that's gone.
+  With :zip (a path), also write the built site there as a zip, when anything changed or it's missing.
   Returns counts (:linked: files from file: links; :missing: file: URLs naming no file)."
   [ctx out]
   (let [outd    (io/file out)
@@ -552,5 +568,8 @@
         gone    (remove #(or (now %) (lower (str/lower-case %))) before)]
     (doseq [p gone] (io/delete-file (io/file outd p) true))
     (spit mf (pr-str (vec (sort now))))
-    {:pages (count (:slugs ctx)) :written written :copied copied :deleted (count gone)
-     :linked (count (:files linked)) :missing (:missing linked [])}))
+    (merge {:pages (count (:slugs ctx)) :written written :copied copied :deleted (count gone)
+            :linked (count (:files linked)) :missing (:missing linked [])}
+           (when-let [z (:zip ctx)]
+             (when (or (pos? (+ written copied (count gone))) (not (.isFile (io/file z))))
+               {:zip (zip! out now z)})))))
