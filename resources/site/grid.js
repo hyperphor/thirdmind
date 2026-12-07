@@ -32,8 +32,13 @@ document.addEventListener("DOMContentLoaded", function () {
     const eGridDiv = document.getElementById("myGrid");
     var grid = new agGrid.createGrid(eGridDiv, gridOptions);
 
-    // Fetch data from JSON URL
-    fetch("assets/index.js")
+    // Fetch data from JSON URL; a site opened from disk can't, so there it's assets/search-data.js
+    if (window.location.protocol == "file:") {
+        var s = document.createElement("script");
+        s.src = "assets/search-data.js";
+        s.onload = function () { grid.setGridOption('rowData', thirdmindSearchDocs); };
+        document.head.appendChild(s);
+    } else fetch("assets/index.js")
         .then(response => response.json())
         .then(data => {
             grid.setGridOption('rowData', data);

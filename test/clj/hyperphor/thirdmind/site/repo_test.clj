@@ -59,7 +59,8 @@
             (is (= #{"Top" "Guide" "notes"} (set (map :title idx))))
             (is (= {"Top" 0 "Guide" 1 "notes" 1} (into {} (map (juxt :title :depth) idx))))
             (is (= 3 (count (:nodes m))))
-            (is (str/starts-with? (slurp (io/file out "graphs/map.js")) "var thirdmindMapData = {"))))
+            (is (str/starts-with? (slurp (io/file out "graphs/map.js")) "var thirdmindMapData = {"))
+            (is (str/starts-with? (slurp (io/file out "assets/search-data.js")) "var thirdmindSearchDocs = ["))))
         (is (= {:written 0 :copied 0 :deleted 0}
                (select-keys (repo/build! src {:page-suffix ".html" :suffix-links? true :exclude ["^private/"]} out)
                             [:written :copied :deleted]))

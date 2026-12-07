@@ -27,11 +27,28 @@ function Get(yourUrl){
     return Httpreq.responseText;          
 }
 
-function getDocs() {
-    var docs = JSON.parse(Get("assets/index.js"));
+function addDocs(docs) {
     docs.forEach(function(doc) {
 	index.addDoc(doc, false);
     });
+}
+
+// A site opened from disk can't read files with XMLHttpRequest: there assets/search-data.js
+// sets thirdmindSearchDocs, loaded with a script tag on the first search
+function getDocs(then) {
+    if (window.location.protocol != "file:") {
+	addDocs(JSON.parse(Get("assets/index.js")));
+	then();
+    } else if (typeof thirdmindSearchDocs != "undefined") {
+	addDocs(thirdmindSearchDocs);
+	then();
+    } else if (!document.getElementById("searchdata")) {
+	var s = document.createElement("script");
+	s.id = "searchdata";
+	s.src = "assets/search-data.js";
+	s.onload = function () { addDocs(thirdmindSearchDocs); then(); };
+	document.head.appendChild(s);
+    }
 }
 
 function keypress(evt) {
@@ -51,7 +68,8 @@ var config = {
 
 function doSearch() {
     if (index.documentStore.length == 0) {
-	getDocs();
+	getDocs(doSearch);
+	return;
     }
     var term = document.getElementById("searcht").value;
     var results = index.search(term, config);

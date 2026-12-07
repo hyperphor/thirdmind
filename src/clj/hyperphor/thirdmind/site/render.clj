@@ -487,7 +487,9 @@
   [{sfx :page-suffix :as ctx} index map-json pages]
   ;; .nojekyll: GitHub Pages would otherwise drop files starting with _ (eg __Erlebnis__)
   (-> {"index.html" (index-html ctx) ".nojekyll" "" "assets/index.js" index "graphs/map.json" map-json}
-      (cond-> (:suffix-links? ctx) (assoc "graphs/map.js" (str "var thirdmindMapData = " map-json ";\n")))
+      ;; a site opened from disk can't fetch files: these load the same data as scripts
+      (cond-> (:suffix-links? ctx) (assoc "graphs/map.js" (str "var thirdmindMapData = " map-json ";\n")
+                                          "assets/search-data.js" (str "var thirdmindSearchDocs = " index ";\n")))
       (into (for [f bundled] [(str "assets/" f) (slurp (io/resource (str "site/" f)))]))
       (into (for [[path html] (concat pages [[(index-slug ctx) (index-page ctx)] ["Map" (map-page ctx)]])]
               [(str path sfx) html]))))
