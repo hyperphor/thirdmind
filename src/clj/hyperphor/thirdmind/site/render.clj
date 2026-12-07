@@ -1,6 +1,7 @@
 (ns hyperphor.thirdmind.site.render
   "Site pages as HTML in goddinpotty's markup (so its CSS and scripts keep working), from the db and
-  site/include's result. Rendering reads only those, so the same inputs give the same bytes."
+  site/include's result. Rendering reads only those (and the local files published file: links
+  name, site/files), so the same inputs give the same bytes."
   (:require [clojure.data.json :as json]
             [clojure.edn :as edn]
             [clojure.java.io :as io]
@@ -10,6 +11,7 @@
             [hyperphor.thirdmind.blyg.content :as c]
             [hyperphor.thirdmind.ingest :as ingest]
             [hyperphor.thirdmind.parse :as parse]
+            [hyperphor.thirdmind.site.files :as files]
             [hyperphor.thirdmind.ui.render :as r]
             [hyperphor.tunamelt.core :as t]))
 
@@ -38,21 +40,30 @@
     (merge settings
            {:realm realm :fetch fetch :canon canon :slugs slugs :shown? shown? :inc inc
             :blocks (memoize (fn [page] (t/find "block" {:attrs {:page page}})))
+            ;; local files that shown blocks link to (file:), crawled: site/files's plan
+            :linked (delay (files/plan (for [u included :when (shown? u)] (:content (fetch u)))
+                                       (:linked-files-dir settings "linked-files")))
             :twins  (read-enduro-cache (:twin-cache settings))
             ;; tweet URL → oEmbed HTML, so tweets show without Twitter's script
             :tweets (into {} (for [[u v] (read-enduro-cache (:tweet-cache settings)) :when (string? v)]
                                [u (str/trim (str/replace v #"<script[^>]*></script>" ""))]))})))
 
-(defn- page-href [{:keys [canon slugs]} name] (slugs (canon name)))
+(defn href
+  "The link to the page file named slug: slug itself, or with :suffix-links? slug and :page-suffix,
+  so links work in a site opened from disk (no server to map Foo to Foo.html)."
+  [ctx slug]
+  (when slug (str slug (when (:suffix-links? ctx) (:page-suffix ctx)))))
+
+(defn- page-href [{:keys [canon slugs] :as ctx} name] (href ctx (slugs (canon name))))
 
 (defn anchor
   "A block's anchor: its id:: if it has one (as goddinpotty's pages use), else its ThirdMind id."
   [uri obj]
   (let [k (uri-key uri)] (if (str/includes? k "~") (or (:tmid obj) k) k)))
 
-(defn- block-href [{:keys [realm fetch slugs shown?]} id]
+(defn- block-href [{:keys [realm fetch slugs shown?] :as ctx} id]
   (let [u (ingest/block-uri realm id)]
-    (when (shown? u) (str (slugs (:page (fetch u))) "#" (anchor u (fetch u))))))
+    (when (shown? u) (str (href ctx (slugs (:page (fetch u)))) "#" (anchor u (fetch u))))))
 
 ;;; Blocks
 
@@ -93,17 +104,30 @@
                  (let [u (str/replace (or a b) #"^https://x\.com/" "https://twitter.com/")]
                    (or (tweets u) (tweets (str/replace u #"\?.*$" "")) m)))))
 
+(defn- file-links
+  "html with file: URLs in href and src pointed at their copies in the site (see site/files),
+  where there is one."
+  [ctx html]
+  (if-let [href (some-> (:linked ctx) deref :href)]
+    (str/replace html #"(href|src)=\"(file:[^\"]*)\""
+                 (fn [[m attr url]]
+                   (if-let [h (href (str/replace url "&amp;" "&"))]
+                     (str attr "=\"" (r/escape h) "\"")
+                     m)))
+    html))
+
 (defn- site-html
   "Renderer output adjusted to goddinpotty's conventions: relative asset URLs, images opening
   full size, external links in a new tab, cached tweets inline, one paragraph as a span, anything
-  else in one div (li.block is a flex box, which would set several elements side by side)."
+  else in one div (li.block is a flex box, which would set several elements side by side).
+  file: links go to the site's copies of their files."
   [ctx html]
   (let [;; goddinpotty's css keeps whitespace in quotes, so newlines between tags would show
         html (str/replace (str/trim html) #">\s*\n\s*<" "><")
         html (if-let [[_ inner] (re-matches #"(?s)<p>((?:(?!</?p>).)*)</p>" html)]
                (str "<span>" inner "</span>")
                (str "<div>" html "</div>"))]
-    (-> (embed-tweets (:tweets ctx {}) html)
+    (-> (file-links ctx (embed-tweets (:tweets ctx {}) html))
         (str/replace #"(src|href)=\"/assets/" "$1=\"assets/")
         (str/replace #"<img src=\"(assets/[^\"]*)\"([^>]*)>" "<a class=\"imga\" href=\"$1\" target=\"_image\"><img src=\"$1\"$2></a>")
         (str/replace #"<a href=\"(https?:[^\"]*)\"" "<a class=\"external\" href=\"$1\" target=\"_blank\""))))
@@ -170,7 +194,7 @@
 (defn- page-link [ctx uri & [text]]
   (let [o ((:fetch ctx) uri)]
     (if-let [s ((:slugs ctx) uri)]
-      [:a.pagelink {:href s} (raw-string (r/title-html (or text (:name o))))]
+      [:a.pagelink {:href (href ctx s)} (raw-string (r/title-html (or text (:name o))))]
       [:span.empty (or text (:name o))])))
 
 (defn- about-widget [ctx]
@@ -279,7 +303,7 @@
       [:meta {:charset "utf-8"}]
       [:meta {:name "viewport" :content "width=device-width, initial-scale=1.0"}]
       [:meta {:name "og:type" :content "article"}]
-      [:meta {:name "og:url" :content (str (:base-url ctx) slug)}]
+      [:meta {:name "og:url" :content (str (:base-url ctx) (href ctx slug))}]
       [:meta {:name "og:title" :content title}]
       [:meta {:name "og:description" :content (or (:description ctx) title)}]
       (when image [:meta {:name "og:image" :content image}])
@@ -300,11 +324,11 @@
      [:body
       [:nav.navbar.navbar-expand-lg.navbar-dark.bg-dork.fixed-top
        [:div.container.navbar-x
-        [:a.pagelink.navbar-brand {:href (c/slug (:main-page ctx))} (:main-page ctx)]
+        [:a.pagelink.navbar-brand {:href (href ctx (c/slug (:main-page ctx)))} (:main-page ctx)]
         [:ul.navbar-nav.ml-auto
          (when (:blyg? ctx) [:li.nav-item [:a.pagelink.nav-link {:href "blyg/"} "Blyg"]])
          (for [[label target] (:navbar ctx)]
-           [:li.nav-item [:a.pagelink.nav-link {:href (if (= target "Index") (index-slug ctx) (c/slug target))} label]])]]]
+           [:li.nav-item [:a.pagelink.nav-link {:href (href ctx (if (= target "Index") (index-slug ctx) (c/slug target)))} label]])]]]
       [:div.container.main
        [:div.row
         (into [:div.col-md-3.sidebar] (remove nil? widgets))
@@ -320,22 +344,23 @@
         [:script {:src "https://cdn.jsdelivr.net/npm/vega-embed@6.17.0"}]
         [:script {:src "assets/map.js"}]))
 
-(defn- map-widget [slug]
+(defn- map-widget [ctx slug]
   [:div.card.my-3
    [:h5.card-header
     [:a {:data-bs-toggle "collapse" :data-bs-target "#mapgraph" :aria-expanded "false"
          :aria-controls "mapgraph" :onclick "toggleMap();"} "Map"]
-    [:span {:style "float: right; display: flex;"} [:a.pagelink {:href "Map"} "Full"]]]
+    [:span {:style "float: right; display: flex;"} [:a.pagelink {:href (href ctx "Map")} "Full"]]]
    [:div#mapgraph.collapse {:class "show"}
     [:div.card-body {:style "padding: 2px;"}
      [:div.graph {:id "pagemap" :style "height: 350px;"}]
-     [:script (raw-string (format "thirdmindPageMap('#pagemap', %s);" (json/write-str slug :escape-slash false)))]]]])
+     [:script (raw-string (format "thirdmindPageMap('#pagemap', %s);" (json/write-str (href ctx slug) :escape-slash false)))]]]])
 
 (defn- logseq-url [ctx name]
   (str "logseq://graph/" (:graph-name ctx) "?page=" (java.net.URLEncoder/encode (str name) "UTF-8")))
 
 (defn page-html
-  "The HTML file for published page uri."
+  "The HTML file for published page uri. :map-widget? false leaves out the sidebar map; a site of
+  one page has no search box."
   [ctx page]
   (let [o    ((:fetch ctx) page)
         name (:name o)
@@ -347,8 +372,10 @@
                        :contents   [:div [:div (date-range ctx page)]
                                     [:span.local " " [:a {:href (r/tine-url name)} "Open in Tine"] " · " [:a {:href (logseq-url ctx name)} "Open in Logseq"]]
                                     [:hr] (outline ctx page) [:hr]]
-                       :head-extra vega-head
-                       :widgets    [(about-widget ctx) search-widget (contents-widget ctx page) (map-widget slug)
+                       :head-extra (when (:map-widget? ctx true) vega-head)
+                       ;; nothing to search on a one-page site
+                       :widgets    [(about-widget ctx) (when (> (count (:slugs ctx)) 1) search-widget) (contents-widget ctx page)
+                                    (when (:map-widget? ctx true) (map-widget ctx slug))
                                     (page-tree-widget ctx page) (incoming-widget ctx page) (twin-widget ctx name)]})))))
 
 ;;; Site-wide: the search index (assets/index.js, read by search.js and the Index page's grid.js)
@@ -378,7 +405,7 @@
              (let [o    (fetch p)
                    body (plain (str (h/html (outline ctx p))))
                    ts   (keep (comp :updated :obj) (filter #(shown? (:uri %)) (blocks p)))]
-               (cond-> {:id i :url slug :title (r/title-text (:name o)) :body body
+               (cond-> {:id i :url (href ctx slug) :title (r/title-text (:name o)) :body body
                         :depth (ds p) :size (count body)}
                  (seq (:alias o)) (assoc :alias (str/join " " (:alias o)))
                  (seq ts)         (assoc :date (iso-day (apply max ts))))))
@@ -414,7 +441,7 @@
                      [(min a b) (max a b)]))
         nbrs  (reduce (fn [v [a b]] (-> v (update a conj b) (update b conj a))) (vec (repeat (count pages) [])) edges)]
     (json/write-str
-     {:nodes (for [p pages] {:name (r/title-text (:name (fetch p))) :link (slugs p) :depth (ds p) :entry (zero? (ds p))})
+     {:nodes (for [p pages] {:name (r/title-text (:name (fetch p))) :link (href ctx (slugs p)) :depth (ds p) :entry (zero? (ds p))})
       :nbrs  (map sort nbrs)}
      :escape-slash false)))
 
@@ -430,7 +457,7 @@
 ;;; Files
 
 (defn- index-html [ctx]
-  (str (h/html [:meta {:http-equiv "refresh" :content (str "0; url=" (c/slug (:main-page ctx)))}])))
+  (str (h/html [:meta {:http-equiv "refresh" :content (str "0; url=" (href ctx (c/slug (:main-page ctx))))}])))
 
 (def ^:private asset-ref-re #"\]\(\.\./assets/([^)\n]+)\)")
 
@@ -447,7 +474,8 @@
    "map.js" "thirdmind-site.css"])
 
 (defn outputs
-  "{path html} for the whole site, less copied files. Page files get :page-suffix (eg \".html\"); links don't."
+  "{path html} for the whole site, less copied files. Page files get :page-suffix (eg \".html\"); links
+  don't, unless :suffix-links? (see href)."
   [{sfx :page-suffix :as ctx}]
   ;; .nojekyll: GitHub Pages would otherwise drop files starting with _ (eg __Erlebnis__)
   (into (into {"index.html" (index-html ctx) ".nojekyll" "" "assets/index.js" (search-index ctx)
@@ -493,20 +521,40 @@
     (.setLastModified dst (.lastModified src))
     true))
 
+(defn zip!
+  "Write zip-file holding the files at paths (relative to out) under a folder named for out."
+  [out paths zip-file]
+  (let [outd (io/file out) top (.getName (.getCanonicalFile outd)) zf (io/file zip-file)
+        tmp  (io/file (str zip-file ".tmp"))]
+    (io/make-parents zf)
+    (with-open [z (java.util.zip.ZipOutputStream. (io/output-stream tmp))]
+      (doseq [p (sort paths) :let [f (io/file outd p)] :when (.isFile f)]
+        (.putNextEntry z (doto (java.util.zip.ZipEntry. (str top "/" p)) (.setTime (.lastModified f))))
+        (io/copy f z)
+        (.closeEntry z)))
+    (java.nio.file.Files/move (.toPath tmp) (.toPath zf)
+                              (into-array java.nio.file.CopyOption [java.nio.file.StandardCopyOption/REPLACE_EXISTING]))
+    (str zf)))
+
 (defn build!
   "Write the site into out: pages, index.html and bundled assets if changed, statics from :static-dir
-  and referenced graph images into assets/; delete what the previous build (out's manifest) wrote that's gone.
-  Returns counts."
+  and referenced graph images into assets/, local files that file: links reach into :linked-files-dir
+  (default linked-files/); delete what the previous build (out's manifest) wrote that's gone.
+  With :zip (a path), also write the built site there as a zip, when anything changed or it's missing.
+  Returns counts (:linked: files from file: links; :missing: file: URLs naming no file)."
   [ctx out]
   (let [outd    (io/file out)
         statics (for [^java.io.File f (some-> (:static-dir ctx) io/file .listFiles)
                       :when (and (.isFile f) (not (re-find #"^[#.]|^README" (.getName f))))]
                   [(str "assets/" (.getName f)) f])
         ;; a :static-dir file replaces the bundled one of the same name
-        files   (apply dissoc (outputs ctx) (map first statics))
-        images  (for [p (image-files ctx)
-                      :let [f (io/file (:graph-dir ctx) "assets" p)] :when (.isFile f)]
-                  [(str "assets/" p) f])
+        linked  (some-> (:linked ctx) deref)
+        extra   (group-by #(string? (val %)) (:files linked))
+        files   (into (apply dissoc (outputs ctx) (map first statics)) (extra true))
+        images  (concat (for [p (image-files ctx)
+                              :let [f (io/file (:graph-dir ctx) "assets" p)] :when (.isFile f)]
+                          [(str "assets/" p) f])
+                        (extra false))
         mf      (io/file outd manifest-name)
         before  (if (.isFile mf) (set (edn/read-string (slurp mf))) #{})
         now     (set (concat (keys files) (map first statics) (map first images)))
@@ -520,4 +568,8 @@
         gone    (remove #(or (now %) (lower (str/lower-case %))) before)]
     (doseq [p gone] (io/delete-file (io/file outd p) true))
     (spit mf (pr-str (vec (sort now))))
-    {:pages (count (:slugs ctx)) :written written :copied copied :deleted (count gone)}))
+    (merge {:pages (count (:slugs ctx)) :written written :copied copied :deleted (count gone)
+            :linked (count (:files linked)) :missing (:missing linked [])}
+           (when-let [z (:zip ctx)]
+             (when (or (pos? (+ written copied (count gone))) (not (.isFile (io/file z))))
+               {:zip (zip! out now z)})))))
