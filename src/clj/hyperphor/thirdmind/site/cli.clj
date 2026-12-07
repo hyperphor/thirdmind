@@ -168,7 +168,9 @@
           (when live?
             (when-let [n (render/adopt! out (:preserve-dirs opts ["blyg"]))]
               (println "Took over" n "files already in" out "(deleted unless rebuilt)")))
-          (println (render/build! (render/ctx (:realm cfg) opts inc) out) "→" out))
+          (let [r (render/build! (render/ctx (:realm cfg) opts inc) out)]
+            (println (dissoc r :missing) "→" out)
+            (doseq [u (:missing r)] (println "  file: link to no file:" u))))
 
         "why"
         (let [{:keys [via exit? included start]} inc

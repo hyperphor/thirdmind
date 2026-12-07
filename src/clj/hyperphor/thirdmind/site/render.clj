@@ -1,6 +1,7 @@
 (ns hyperphor.thirdmind.site.render
   "Site pages as HTML in goddinpotty's markup (so its CSS and scripts keep working), from the db and
-  site/include's result. Rendering reads only those, so the same inputs give the same bytes."
+  site/include's result. Rendering reads only those (and the local files published file: links
+  name, site/files), so the same inputs give the same bytes."
   (:require [clojure.data.json :as json]
             [clojure.edn :as edn]
             [clojure.java.io :as io]
@@ -10,6 +11,7 @@
             [hyperphor.thirdmind.blyg.content :as c]
             [hyperphor.thirdmind.ingest :as ingest]
             [hyperphor.thirdmind.parse :as parse]
+            [hyperphor.thirdmind.site.files :as files]
             [hyperphor.thirdmind.ui.render :as r]
             [hyperphor.tunamelt.core :as t]))
 
@@ -38,6 +40,9 @@
     (merge settings
            {:realm realm :fetch fetch :canon canon :slugs slugs :shown? shown? :inc inc
             :blocks (memoize (fn [page] (t/find "block" {:attrs {:page page}})))
+            ;; local files that shown blocks link to (file:), crawled: site/files's plan
+            :linked (delay (files/plan (for [u included :when (shown? u)] (:content (fetch u)))
+                                       (:linked-files-dir settings "linked-files")))
             :twins  (read-enduro-cache (:twin-cache settings))
             ;; tweet URL → oEmbed HTML, so tweets show without Twitter's script
             :tweets (into {} (for [[u v] (read-enduro-cache (:tweet-cache settings)) :when (string? v)]
@@ -93,17 +98,30 @@
                  (let [u (str/replace (or a b) #"^https://x\.com/" "https://twitter.com/")]
                    (or (tweets u) (tweets (str/replace u #"\?.*$" "")) m)))))
 
+(defn- file-links
+  "html with file: URLs in href and src pointed at their copies in the site (see site/files),
+  where there is one."
+  [ctx html]
+  (if-let [href (some-> (:linked ctx) deref :href)]
+    (str/replace html #"(href|src)=\"(file:[^\"]*)\""
+                 (fn [[m attr url]]
+                   (if-let [h (href (str/replace url "&amp;" "&"))]
+                     (str attr "=\"" (r/escape h) "\"")
+                     m)))
+    html))
+
 (defn- site-html
   "Renderer output adjusted to goddinpotty's conventions: relative asset URLs, images opening
   full size, external links in a new tab, cached tweets inline, one paragraph as a span, anything
-  else in one div (li.block is a flex box, which would set several elements side by side)."
+  else in one div (li.block is a flex box, which would set several elements side by side).
+  file: links go to the site's copies of their files."
   [ctx html]
   (let [;; goddinpotty's css keeps whitespace in quotes, so newlines between tags would show
         html (str/replace (str/trim html) #">\s*\n\s*<" "><")
         html (if-let [[_ inner] (re-matches #"(?s)<p>((?:(?!</?p>).)*)</p>" html)]
                (str "<span>" inner "</span>")
                (str "<div>" html "</div>"))]
-    (-> (embed-tweets (:tweets ctx {}) html)
+    (-> (file-links ctx (embed-tweets (:tweets ctx {}) html))
         (str/replace #"(src|href)=\"/assets/" "$1=\"assets/")
         (str/replace #"<img src=\"(assets/[^\"]*)\"([^>]*)>" "<a class=\"imga\" href=\"$1\" target=\"_image\"><img src=\"$1\"$2></a>")
         (str/replace #"<a href=\"(https?:[^\"]*)\"" "<a class=\"external\" href=\"$1\" target=\"_blank\""))))
@@ -495,18 +513,22 @@
 
 (defn build!
   "Write the site into out: pages, index.html and bundled assets if changed, statics from :static-dir
-  and referenced graph images into assets/; delete what the previous build (out's manifest) wrote that's gone.
-  Returns counts."
+  and referenced graph images into assets/, local files that file: links reach into :linked-files-dir
+  (default linked-files/); delete what the previous build (out's manifest) wrote that's gone.
+  Returns counts (:linked: files from file: links; :missing: file: URLs naming no file)."
   [ctx out]
   (let [outd    (io/file out)
         statics (for [^java.io.File f (some-> (:static-dir ctx) io/file .listFiles)
                       :when (and (.isFile f) (not (re-find #"^[#.]|^README" (.getName f))))]
                   [(str "assets/" (.getName f)) f])
         ;; a :static-dir file replaces the bundled one of the same name
-        files   (apply dissoc (outputs ctx) (map first statics))
-        images  (for [p (image-files ctx)
-                      :let [f (io/file (:graph-dir ctx) "assets" p)] :when (.isFile f)]
-                  [(str "assets/" p) f])
+        linked  (some-> (:linked ctx) deref)
+        extra   (group-by #(string? (val %)) (:files linked))
+        files   (into (apply dissoc (outputs ctx) (map first statics)) (extra true))
+        images  (concat (for [p (image-files ctx)
+                              :let [f (io/file (:graph-dir ctx) "assets" p)] :when (.isFile f)]
+                          [(str "assets/" p) f])
+                        (extra false))
         mf      (io/file outd manifest-name)
         before  (if (.isFile mf) (set (edn/read-string (slurp mf))) #{})
         now     (set (concat (keys files) (map first statics) (map first images)))
@@ -520,4 +542,5 @@
         gone    (remove #(or (now %) (lower (str/lower-case %))) before)]
     (doseq [p gone] (io/delete-file (io/file outd p) true))
     (spit mf (pr-str (vec (sort now))))
-    {:pages (count (:slugs ctx)) :written written :copied copied :deleted (count gone)}))
+    {:pages (count (:slugs ctx)) :written written :copied copied :deleted (count gone)
+     :linked (count (:files linked)) :missing (:missing linked [])}))

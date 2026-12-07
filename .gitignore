@@ -17,3 +17,4 @@ mt-notes.md
 
 # your own configs (the demo is demo/config.edn)
 config/*.edn
+output/

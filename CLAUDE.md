@@ -55,6 +55,8 @@ src/clj/hyperphor/thirdmind/
   site/include.clj — what the site publishes: goddinpotty's entry/exit walk over the db
   site/render.clj  — published pages → HTML in goddinpotty's markup, search index, Index and Map
                      pages, graphs/map.json; build! writes only changes
+  site/files.clj   — local files that published file: links reach (crawling HTML/CSS refs), copied
+                     into linked-files/ in their own layout; absolute links made relative
 resources/site/map.js — client-side page and site maps (Vega) over graphs/map.json
   site/cli.clj     — `lein site published | why | build | push | leaks` (design/static-site.md)
   ask_claude.clj  — `… #AskClaude` / `#AskClaudePage` → answer nested under a #AskClaude wrapper (claude.clj: API)
