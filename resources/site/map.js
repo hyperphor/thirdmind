@@ -7,7 +7,10 @@ var thirdmindGraph = null;
 
 function thirdmindLoad() {
     if (!thirdmindGraph) {
-        thirdmindGraph = fetch("graphs/map.json").then(function (r) { return r.json(); });
+        // a site opened from disk can't fetch: there graphs/map.js has set thirdmindMapData
+        thirdmindGraph = typeof thirdmindMapData !== "undefined"
+            ? Promise.resolve(thirdmindMapData)
+            : fetch("graphs/map.json").then(function (r) { return r.json(); });
     }
     return thirdmindGraph;
 }

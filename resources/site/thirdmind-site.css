@@ -6,3 +6,20 @@ blockquote > p { margin-bottom: 0.5em; }
 
 /* "Open in Tine / Logseq" links: only for local viewing (goddinpotty's default.css also hides these) */
 .local { display: none; }
+
+/* Markdown documents (site/repo): goddinpotty's css styles every ul and li for outlines; put
+   ordinary list markup back */
+.mdoc ul { list-style: disc; padding-left: 2em; }
+.mdoc ol { padding-left: 2em; }
+.mdoc li { display: list-item; }
+.mdoc ul li::before { content: none; }
+.mdoc li > ul, .mdoc li > ol { margin-bottom: 0; }
+.mdoc h2 { font-size: 1.5rem; margin-top: 1.5rem; }
+.mdoc h3 { font-size: 1.25rem; margin-top: 1.25rem; }
+.mdoc h4 { font-size: 1.1rem; margin-top: 1rem; }
+.mdoc pre { background: #f6f8fa; padding: 0.75em 1em; border-radius: 4px; font-size: 85%; }
+.mdoc table { width: auto; font-size: 90%; }
+.mdoc img { max-width: 100%; }
+.mdoc a.missing { color: inherit; font-weight: inherit; border-bottom: 1px dotted #999; }
+.repo-head { font-size: 90%; color: #666; }
+.repo-head .file { font-weight: bold; }

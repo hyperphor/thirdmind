@@ -189,7 +189,7 @@
 
 ;;; Widgets
 
-(defn- card [header & body] [:div.card.my-3 [:h5.card-header header] (into [:div.card-body.gp-card-body] body)])
+(defn card [header & body] [:div.card.my-3 [:h5.card-header header] (into [:div.card-body.gp-card-body] body)])
 
 (defn- page-link [ctx uri & [text]]
   (let [o ((:fetch ctx) uri)]
@@ -202,7 +202,7 @@
     (when ((:slugs ctx) p)
       [:div.card.my-3 [:h5.card-header "About"] [:div.card-body.minicard-body (outline ctx p)]])))
 
-(def ^:private search-widget
+(def search-widget
   [:div.card.my-3
    [:h5.card-header [:span#searchh "Search"] [:input#searcht.form-control {:type "text" :onkeyup "keypress(event)"}]]
    [:div#searchb.card-body [:div#searcho]]])
@@ -284,14 +284,17 @@
 
 (defn- first-image [html] (second (re-find #"<img src=\"([^\"]+)\"" html)))
 
-(defn- index-slug
+(defn main-slug [ctx] (or (:main-slug ctx) (c/slug (:main-page ctx))))
+
+(defn index-slug
   "The generated Index page's slug: All-Pages with a :page-suffix, as Index.html would be index.html
   on a case-insensitive disk."
   [ctx]
   (if (:page-suffix ctx) "All-Pages" "Index"))
 
-(defn- layout
-  "goddinpotty's page frame (templating/page-hiccup) around contents."
+(defn layout
+  "goddinpotty's page frame (templating/page-hiccup) around contents. The navbar brand is :brand
+  (default the main page's name), linking to :main-slug (default the main page's slug)."
   [ctx {:keys [title title-html slug contents widgets head-extra]}]
   (let [body  (str (h/html contents))
         image (first-image body)]
@@ -324,7 +327,7 @@
      [:body
       [:nav.navbar.navbar-expand-lg.navbar-dark.bg-dork.fixed-top
        [:div.container.navbar-x
-        [:a.pagelink.navbar-brand {:href (href ctx (c/slug (:main-page ctx)))} (:main-page ctx)]
+        [:a.pagelink.navbar-brand {:href (href ctx (main-slug ctx))} (:brand ctx (:main-page ctx))]
         [:ul.navbar-nav.ml-auto
          (when (:blyg? ctx) [:li.nav-item [:a.pagelink.nav-link {:href "blyg/"} "Blyg"]])
          (for [[label target] (:navbar ctx)]
@@ -339,12 +342,16 @@
 
 ;;; Maps (phase 3): one graph for the site, graphs/map.json, drawn in the browser by assets/map.js
 
-(def ^:private vega-head
+(defn vega-head
+  "Scripts for the maps. A site opened from disk (:suffix-links?) can't fetch graphs/map.json, so it
+  loads the same data as a script, graphs/map.js."
+  [ctx]
   (list [:script {:src "https://cdn.jsdelivr.net/npm/vega@5.20.2"}]
         [:script {:src "https://cdn.jsdelivr.net/npm/vega-embed@6.17.0"}]
+        (when (:suffix-links? ctx) [:script {:src "graphs/map.js"}])
         [:script {:src "assets/map.js"}]))
 
-(defn- map-widget [ctx slug]
+(defn map-widget [ctx slug]
   [:div.card.my-3
    [:h5.card-header
     [:a {:data-bs-toggle "collapse" :data-bs-target "#mapgraph" :aria-expanded "false"
@@ -372,7 +379,7 @@
                        :contents   [:div [:div (date-range ctx page)]
                                     [:span.local " " [:a {:href (r/tine-url name)} "Open in Tine"] " · " [:a {:href (logseq-url ctx name)} "Open in Logseq"]]
                                     [:hr] (outline ctx page) [:hr]]
-                       :head-extra (when (:map-widget? ctx true) vega-head)
+                       :head-extra (when (:map-widget? ctx true) (vega-head ctx))
                        ;; nothing to search on a one-page site
                        :widgets    [(about-widget ctx) (when (> (count (:slugs ctx)) 1) search-widget) (contents-widget ctx page)
                                     (when (:map-widget? ctx true) (map-widget ctx slug))
@@ -387,12 +394,12 @@
   (let [d (memoize (fn d [u] (if-let [p (via u)] (inc (d p)) 0)))]
     (into {} (for [p pages] [p (d p)]))))
 
-(defn- plain [html]
+(defn plain [html]
   (-> html (str/replace #"<[^>]*>" " ")
       (str/replace #"&(?:#\d+|#x[0-9a-fA-F]+|[a-zA-Z]+);" #(case % "&amp;" "&" "&lt;" "<" "&gt;" ">" "&quot;" "\"" "&apos;" "'" "&#39;" "'" " "))
       (str/replace #"\s+" " ") str/trim))
 
-(defn- iso-day [ms]
+(defn iso-day [ms]
   (str (.toLocalDate (.atZone (java.time.Instant/ofEpochMilli ms) (java.time.ZoneId/of "America/Los_Angeles")))))
 
 (defn search-index
@@ -412,7 +419,7 @@
            (sort-by val slugs)))
      :escape-slash false)))
 
-(defn- index-page [ctx]
+(defn index-page [ctx]
   (str (h/html
         (layout ctx {:title "Index" :title-html "Index" :slug (index-slug ctx)
                      :contents [:div#myGrid {:style "height:800px;"}]
@@ -445,19 +452,19 @@
       :nbrs  (map sort nbrs)}
      :escape-slash false)))
 
-(defn- map-page [ctx]
+(defn map-page [ctx]
   (str (h/html
         (layout ctx {:title "Map" :title-html "Map" :slug "Map"
                      :contents [:div "Not really a map in any sense of the word. It's on my to-do list, make an actual 2D navigable plane layout, hopefully clustered sanely. But with constant positions, to the extent possible.  "
                                 [:div.graph {:id "fullmap" :style "height: 1000px;"}]
                                 [:script (raw-string "thirdmindFullMap('#fullmap');")]]
-                     :head-extra vega-head
+                     :head-extra (vega-head ctx)
                      :widgets []}))))
 
 ;;; Files
 
-(defn- index-html [ctx]
-  (str (h/html [:meta {:http-equiv "refresh" :content (str "0; url=" (href ctx (c/slug (:main-page ctx))))}])))
+(defn index-html [ctx]
+  (str (h/html [:meta {:http-equiv "refresh" :content (str "0; url=" (href ctx (main-slug ctx)))}])))
 
 (def ^:private asset-ref-re #"\]\(\.\./assets/([^)\n]+)\)")
 
@@ -469,22 +476,26 @@
          (str/trim p))))
 
 ;;; From goddinpotty (default.css with its .imga fix); elasticlunr is MIT, its header kept
-(def ^:private bundled
+(def bundled
   ["default.css" "hyper-roam.css" "external-link.svg" "search.js" "elasticlunr.min.js" "grid.js"
    "map.js" "thirdmind-site.css"])
 
-(defn outputs
-  "{path html} for the whole site, less copied files. Page files get :page-suffix (eg \".html\"); links
-  don't, unless :suffix-links? (see href)."
-  [{sfx :page-suffix :as ctx}]
+(defn site-files
+  "{path text} for the files every site has, given its search index and map data (JSON) and its
+  pages [[slug html] ...]. Page files get :page-suffix (eg \".html\"); links don't, unless
+  :suffix-links? (see href). The generated Index and Map pages win over pages of those names."
+  [{sfx :page-suffix :as ctx} index map-json pages]
   ;; .nojekyll: GitHub Pages would otherwise drop files starting with _ (eg __Erlebnis__)
-  (into (into {"index.html" (index-html ctx) ".nojekyll" "" "assets/index.js" (search-index ctx)
-               "graphs/map.json" (map-data ctx)}
-              (for [f bundled] [(str "assets/" f) (slurp (io/resource (str "site/" f)))]))
-        (for [[path html] (concat (for [[p slug] (:slugs ctx)] [slug (page-html ctx p)])
-                                  ;; a graph page named Index or Map would be overwritten: the generated one wins
-                                  [[(index-slug ctx) (index-page ctx)] ["Map" (map-page ctx)]])]
-          [(str path sfx) html])))
+  (-> {"index.html" (index-html ctx) ".nojekyll" "" "assets/index.js" index "graphs/map.json" map-json}
+      (cond-> (:suffix-links? ctx) (assoc "graphs/map.js" (str "var thirdmindMapData = " map-json ";\n")))
+      (into (for [f bundled] [(str "assets/" f) (slurp (io/resource (str "site/" f)))]))
+      (into (for [[path html] (concat pages [[(index-slug ctx) (index-page ctx)] ["Map" (map-page ctx)]])]
+              [(str path sfx) html]))))
+
+(defn outputs
+  "{path html} for the whole site, less copied files."
+  [ctx]
+  (site-files ctx (search-index ctx) (map-data ctx) (for [[p slug] (:slugs ctx)] [slug (page-html ctx p)])))
 
 (def manifest-name ".thirdmind-site.edn")
 
@@ -536,40 +547,47 @@
                               (into-array java.nio.file.CopyOption [java.nio.file.StandardCopyOption/REPLACE_EXISTING]))
     (str zf)))
 
-(defn build!
-  "Write the site into out: pages, index.html and bundled assets if changed, statics from :static-dir
-  and referenced graph images into assets/, local files that file: links reach into :linked-files-dir
-  (default linked-files/); delete what the previous build (out's manifest) wrote that's gone.
-  With :zip (a path), also write the built site there as a zip, when anything changed or it's missing.
-  Returns counts (:linked: files from file: links; :missing: file: URLs naming no file)."
-  [ctx out]
+(defn write!
+  "Write a site into out: files {path text} and copies [[path File] ...] if changed, and the statics
+  from :static-dir into assets/ (each replacing a bundled file of the same name); delete what the
+  previous write (out's manifest) wrote that's gone. With :zip (a path), also write the site there as
+  a zip, when anything changed or it's missing. Returns counts."
+  [ctx out files copies]
   (let [outd    (io/file out)
         statics (for [^java.io.File f (some-> (:static-dir ctx) io/file .listFiles)
                       :when (and (.isFile f) (not (re-find #"^[#.]|^README" (.getName f))))]
                   [(str "assets/" (.getName f)) f])
-        ;; a :static-dir file replaces the bundled one of the same name
-        linked  (some-> (:linked ctx) deref)
-        extra   (group-by #(string? (val %)) (:files linked))
-        files   (into (apply dissoc (outputs ctx) (map first statics)) (extra true))
-        images  (concat (for [p (image-files ctx)
-                              :let [f (io/file (:graph-dir ctx) "assets" p)] :when (.isFile f)]
-                          [(str "assets/" p) f])
-                        (extra false))
+        files   (apply dissoc files (map first statics))
         mf      (io/file outd manifest-name)
         before  (if (.isFile mf) (set (edn/read-string (slurp mf))) #{})
-        now     (set (concat (keys files) (map first statics) (map first images)))
+        now     (set (concat (keys files) (map first statics) (map first copies)))
         names   (memoize (fn [^java.io.File d] (set (.list d))))
         written (count (filter identity (for [[p s] files :let [f (io/file outd p)]]
                                           (do (fix-case! names f) (write-if-changed! f s)))))
-        copied  (count (filter identity (for [[p src] (concat statics images) :let [f (io/file outd p)]]
+        copied  (count (filter identity (for [[p src] (concat statics copies) :let [f (io/file outd p)]]
                                           (do (fix-case! names f) (copy-if-changed! src f)))))
         ;; on a case-insensitive disk, deleting Index.html would delete index.html
         lower   (set (map str/lower-case now))
         gone    (remove #(or (now %) (lower (str/lower-case %))) before)]
     (doseq [p gone] (io/delete-file (io/file outd p) true))
     (spit mf (pr-str (vec (sort now))))
-    (merge {:pages (count (:slugs ctx)) :written written :copied copied :deleted (count gone)
-            :linked (count (:files linked)) :missing (:missing linked [])}
+    (merge {:written written :copied copied :deleted (count gone)}
            (when-let [z (:zip ctx)]
              (when (or (pos? (+ written copied (count gone))) (not (.isFile (io/file z))))
                {:zip (zip! out now z)})))))
+
+(defn build!
+  "Write the site into out (see write!): pages, index.html and bundled assets, referenced graph images
+  into assets/, local files that file: links reach into :linked-files-dir (default linked-files/).
+  Returns counts (:linked: files from file: links; :missing: file: URLs naming no file)."
+  [ctx out]
+  (let [linked (some-> (:linked ctx) deref)
+        extra  (group-by #(string? (val %)) (:files linked))
+        r      (write! ctx out (into (outputs ctx) (extra true))
+                       (concat (for [p (image-files ctx)
+                                     :let [f (io/file (:graph-dir ctx) "assets" p)] :when (.isFile f)]
+                                 [(str "assets/" p) f])
+                               (extra false)))]
+    (merge {:pages (count (:slugs ctx))} (dissoc r :zip)
+           {:linked (count (:files linked)) :missing (:missing linked [])}
+           (select-keys r [:zip]))))

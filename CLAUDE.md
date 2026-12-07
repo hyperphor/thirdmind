@@ -14,6 +14,7 @@ lein watch /opt/mt/repos/ammdi   # side process; Ctrl-C to stop
 lein watch | lein serve | lein times   # with no args: graph, db, port etc. from config/ammdi.edn,
                                        # a gitignored link to /opt/mt/repos/ammdi/thirdmind.edn
 lein site build demo/config.edn  # the demo graph → target/demo-site
+lein site build config/x.edn     # with :repo "<dir>" in place of :graph: a site from its markdown files
 lein blyg publish [--dry-run]    # #blyg items → the site repo's blyg dir (settings: config :blygger)
 lein blyg push                   # commit + push only that dir
 lein blyg mention                # webmentions for stubs now live
@@ -57,6 +58,8 @@ src/clj/hyperphor/thirdmind/
                      pages, graphs/map.json; build! writes only changes
   site/files.clj   — local files that published file: links reach (crawling HTML/CSS refs), copied
                      into linked-files/ in their own layout; absolute links made relative
+  site/repo.clj    — a site from a repo of markdown files (config :repo, no db; design/repo-man.md):
+                     page per .md, directory pages, file refs linked, same search/Index/Map
 resources/site/map.js — client-side page and site maps (Vega) over graphs/map.json
   site/cli.clj     — `lein site published | why | build | push | leaks` (design/static-site.md)
   ask_claude.clj  — `… #AskClaude` / `#AskClaudePage` → answer nested under a #AskClaude wrapper (claude.clj: API)

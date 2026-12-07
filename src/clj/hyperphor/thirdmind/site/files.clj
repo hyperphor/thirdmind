@@ -133,24 +133,32 @@
 
 (defn plan
   "For block contents linking to files: {:files {site path → File, or String (rewritten text)}
-  :href (fn [file-url] site path, or nil) :missing [file: URLs naming no file]}, files under dir."
-  [contents dir]
-  (let [urls    (distinct (mapcat #(re-seq file-url-re (str %)) contents))
-        target  (fn [u] (some-> (file-url-path u) io/file existing))
-        missing (vec (remove target urls))
-        roots   (distinct (keep target urls))
-        gs      (groups (map #(crawl [%]) roots))
-        ;; a group's folder: its common dir's name, numbered if another group's has it too
-        names   (loop [[[^File d] & more] gs, used {}, acc []]
-                  (if-not d
-                    acc
-                    (let [base (or (not-empty (.getName d)) "root")
-                          n    (used base 0)]
-                      (recur more (assoc used base (inc n)) (conj acc (if (zero? n) base (str base "-" (inc n))))))))
-        dest    (into {} (for [[[d fs] nm] (map vector gs names), ^File f fs] [f (str dir "/" nm "/" (rel d f))]))
-        reached (set (keys dest))]
-    {:files   (into {} (for [[^File f p] dest]
-                         [p (or (when (text? f) (rewrite f (slurp f) reached)) f)]))
-     :missing missing
-     :href    (fn [url] (when-let [f (target url)]
-                          (when-let [p (dest f)] (str (url-path p) (second (split-tail url))))))}))
+  :href (fn [file-url] site path, or nil) :missing [file: URLs naming no file]}, files under dir.
+  With root (a dir), a group under it goes in its path from root (so dir/<path in root>/...)."
+  ([contents dir] (plan contents dir nil))
+  ([contents dir root]
+   (let [urls    (distinct (mapcat #(re-seq file-url-re (str %)) contents))
+         target  (fn [u] (some-> (file-url-path u) io/file existing))
+         missing (vec (remove target urls))
+         roots   (distinct (keep target urls))
+         gs      (groups (map #(crawl [%]) roots))
+         root    (some-> root io/file .getCanonicalFile)
+         in-root (fn [^File d] (when (and root (under? root d))
+                                 (if (= root d) "." (rel root d))))
+         ;; a group's folder: its path in root, or its common dir's name, numbered if another's has it too
+         names   (loop [[[^File d] & more] gs, used (frequencies (keep (comp in-root first) gs)), acc []]
+                   (if-not d
+                     acc
+                     (if-let [r (in-root d)]
+                       (recur more used (conj acc r))
+                       (let [base (or (not-empty (.getName d)) "root")
+                             n    (used base 0)]
+                         (recur more (assoc used base (inc n)) (conj acc (if (zero? n) base (str base "-" (inc n)))))))))
+         dest    (into {} (for [[[d fs] nm] (map vector gs names), ^File f fs]
+                            [f (str dir "/" (if (= nm ".") "" (str nm "/")) (rel d f))]))
+         reached (set (keys dest))]
+     {:files   (into {} (for [[^File f p] dest]
+                          [p (or (when (text? f) (rewrite f (slurp f) reached)) f)]))
+      :missing missing
+      :href    (fn [url] (when-let [f (target url)]
+                           (when-let [p (dest f)] (str (url-path p) (second (split-tail url))))))})))

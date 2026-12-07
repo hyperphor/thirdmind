@@ -11,6 +11,7 @@
             [hyperphor.thirdmind.ingest :as ingest]
             [hyperphor.thirdmind.site.include :as include]
             [hyperphor.thirdmind.site.render :as render]
+            [hyperphor.thirdmind.site.repo :as repo]
             [hyperphor.thirdmind.times :as times]
             [hyperphor.thirdmind.watch :as watch]
             [hyperphor.tunamelt.core :as t]))
@@ -75,6 +76,7 @@
   "lein site published [--list] | why <page name>[, <page name>...]
   | build [--out dir] [--live]   (default :site :build-dir; --live: the live site, :output-dir)
                    with :site :zip, also zipped to that path
+                   with :repo in place of :graph, a site from that repo's markdown files (no db)
   | push [message]   commit and push only the live site dir (to :site :remote, default website)
   | leaks [dir]      unpublished blocks whose text shows in a built page (default the live site)
   build first syncs the db with the graph (building it if missing), unless --no-sync. The first
@@ -122,6 +124,16 @@
           :when (seq where)]
       [w where])))
 
+(defn- build-repo!
+  "build for a config with :repo: a site from its markdown files (site/repo), no db."
+  [cfg cmd more]
+  (when-not (= cmd "build") (println "A :repo config only builds") (System/exit 1))
+  (let [opts (:site cfg)
+        out  (or (second (drop-while #(not= "--out" %) more)) (:build-dir opts) "target/site")
+        r    (repo/build! (:repo cfg) opts out)]
+    (println (dissoc r :missing) "→" out)
+    (doseq [u (:missing r)] (println "  file: link to no file:" u))))
+
 (defn -main [& args]
   (when-not (#{"published" "why" "build" "push" "leaks"} (first args))
     (println usage)
@@ -131,6 +143,7 @@
                        [(config/load-config (first more)) (rest more)]
                        [(some-> (config/default-file) config/load-config) more])
         _            (when-not cfg (println "No config (config/*.edn)") (System/exit 1))
+        _            (when (:repo cfg) (build-repo! cfg cmd more) (System/exit 0))
         opts         (config/site-settings cfg)
         _            (when-not (:main-page opts)
                        (println "No main page: set :site {:main-page \"<page name>\"} in" (:file cfg)) (System/exit 1))

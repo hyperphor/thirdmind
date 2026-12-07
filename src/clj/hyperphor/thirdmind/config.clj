@@ -1,6 +1,7 @@
 (ns hyperphor.thirdmind.config
   "Per-graph ThirdMind config: an EDN file such as demo/config.edn.
-  {:graph dir, :db path, :realm, :port, :write?, :site {...}, :blygger {...}}; :realm and :db default from :graph."
+  {:graph dir, :db path, :realm, :port, :write?, :site {...}, :blygger {...}}; :realm and :db default from :graph.
+  For a site from a repo of markdown files (site/repo), :repo dir instead of :graph."
   (:require [clojure.edn :as edn]
             [clojure.java.io :as io]
             [clojure.string :as str]
@@ -12,7 +13,7 @@
   "The config in file, with defaults filled in."
   [file]
   (let [c     (edn/read-string (slurp file))
-        realm (or (:realm c) (core/realm-for (:graph c)))]
+        realm (or (:realm c) (core/realm-for (or (:graph c) (:repo c))))]
     (merge {:realm realm :db (str realm ".db")} c {:file (str file)})))
 
 (defn default-file
