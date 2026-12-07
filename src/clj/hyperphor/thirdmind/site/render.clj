@@ -359,7 +359,8 @@
   (str "logseq://graph/" (:graph-name ctx) "?page=" (java.net.URLEncoder/encode (str name) "UTF-8")))
 
 (defn page-html
-  "The HTML file for published page uri. :map-widget? false leaves out the sidebar map."
+  "The HTML file for published page uri. :map-widget? false leaves out the sidebar map; a site of
+  one page has no search box."
   [ctx page]
   (let [o    ((:fetch ctx) page)
         name (:name o)
@@ -372,7 +373,8 @@
                                     [:span.local " " [:a {:href (r/tine-url name)} "Open in Tine"] " · " [:a {:href (logseq-url ctx name)} "Open in Logseq"]]
                                     [:hr] (outline ctx page) [:hr]]
                        :head-extra (when (:map-widget? ctx true) vega-head)
-                       :widgets    [(about-widget ctx) search-widget (contents-widget ctx page)
+                       ;; nothing to search on a one-page site
+                       :widgets    [(about-widget ctx) (when (> (count (:slugs ctx)) 1) search-widget) (contents-widget ctx page)
                                     (when (:map-widget? ctx true) (map-widget ctx slug))
                                     (page-tree-widget ctx page) (incoming-widget ctx page) (twin-widget ctx name)]})))))
 

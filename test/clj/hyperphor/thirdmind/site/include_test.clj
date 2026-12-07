@@ -110,6 +110,9 @@
     (is (re-find #"thirdmindPageMap\('#pagemap', \"Linked\"\)" (page "Linked")))
     (is (not (re-find #"pagemap|vega" (render/page-html (assoc ctx :map-widget? false) ((:canon ctx) "Linked"))))
         ":map-widget? false leaves out the sidebar map")
+    (let [u ((:canon ctx) "Linked")]
+      (is (re-find #"searcht" (render/page-html ctx u)))
+      (is (not (re-find #"searcht" (render/page-html (assoc ctx :slugs {u "Linked"}) u))) "no search box on a one-page site"))
     (let [{:keys [nodes nbrs]} (clojure.data.json/read-str (page "graphs/map.json") :key-fn keyword)
           links (set (map :link nodes))]
       (is (links "Home"))
