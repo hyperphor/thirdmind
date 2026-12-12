@@ -34,6 +34,11 @@ body { font-size: 13.5pt; }
 blockquote > p:last-child, li.block > div > p:last-child { margin-bottom: 0; }
 blockquote > p { margin-bottom: 0.5em; }
 
+/* Markdown tables */
+li.block table { border-collapse: collapse; margin: 0.5em 0; }
+li.block th, li.block td { border: 1px solid #ccc; padding: 0.3em 0.6em; vertical-align: top; text-align: left; }
+li.block thead th { background: rgba(0, 0, 0, 0.04); }
+
 /* "Open in Tine / Logseq" links: only for local viewing (goddinpotty's default.css also hides these) */
 .local { display: none; }
 

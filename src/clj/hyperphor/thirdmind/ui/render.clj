@@ -4,12 +4,13 @@
             [hyperphor.thirdmind.parse :as parse])
   (:import [org.commonmark.parser Parser]
            [org.commonmark.renderer.html HtmlRenderer]
-           [org.commonmark.ext.autolink AutolinkExtension]))
+           [org.commonmark.ext.autolink AutolinkExtension]
+           [org.commonmark.ext.gfm.tables TablesExtension]))
 
 ;;; Logseq refs are rewritten to inline HTML (outside code) before commonmark sees the text,
 ;;; using parse's regexes so rendered links match the refs ingest stored.
 
-(def ^:private extensions [(AutolinkExtension/create)])
+(def ^:private extensions [(AutolinkExtension/create) (TablesExtension/create)])
 (def ^:private parser   (-> (Parser/builder) (.extensions extensions) .build))
 (def ^:private renderer (-> (HtmlRenderer/builder) (.extensions extensions) .build))
 

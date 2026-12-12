@@ -103,5 +103,10 @@
 (deftest markdown-test
   (is (= "<p><strong>bold</strong> and <a href=\"http://x.com\">http://x.com</a></p>\n"
          (html "**bold** and http://x.com")))
+  (testing "GFM tables, with refs in cells"
+    (let [t (html "| A | B |\n|---|---|\n| [[ELIZA]] | **b** |")]
+      (is (str/includes? t "<table>"))
+      (is (str/includes? t "<td><a class=\"ref\" href=\"/page/eliza\""))
+      (is (str/includes? t "<td><strong>b</strong></td>"))))
   (is (= ["TODO" "read it"] (r/split-marker "TODO" "TODO read it")))
   (is (= [nil "plain"] (r/split-marker nil "plain"))))
