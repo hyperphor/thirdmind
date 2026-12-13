@@ -2,6 +2,7 @@
   (:require [clojure.data.json]
             [clojure.java.io :as io]
             [clojure.test :refer [deftest is use-fixtures]]
+            [hyperphor.thirdmind.blyg.pages :as pages]
             [hyperphor.thirdmind.core :as core]
             [hyperphor.thirdmind.ingest :as ingest]
             [hyperphor.thirdmind.site.include :as include]
@@ -132,3 +133,17 @@
       (is (not (names "Stale")) "an old page this build doesn't write is deleted"))
     (is (not (.exists (io/file out "assets/graphs/Stale.json"))))
     (is (= "old" (slurp (io/file out "blyg/blyg.json"))) "kept dirs are left alone")))
+
+(deftest blyg-chrome
+  (let [opts {:exit-tags ["Private"] :entry-pages ["Home"] :main-page "Home" :blyg? true}
+        ctx  (render/ctx realm opts (include/published realm opts))
+        tpl  ((render/outputs ctx) render/blyg-template)
+        {:keys [archive permalink]} (pages/templates tpl "https://s.example/blyg/")
+        item (str (apply str (repeat 25 "a")) "b")
+        page (pages/fill permalink {:title "T" :h1 "T" :body [:p "the item"] :item-id item})]
+    (is (re-find #"id=\"searcht\"" tpl) "the blyg gets the site's search")
+    (is (re-find #"<head><base href=\"\.\./\" />" archive))
+    (is (re-find #"<head><base href=\"\.\./\.\./\.\./\" />" page) "a permalink page is three levels down")
+    (is (re-find (re-pattern (str "items/" item "\\.json\" rel=\"alternate\"")) page))
+    (is (re-find #"<h1>T</h1><p>the item</p></div></div></div></div><footer" page))
+    (is (nil? ((render/outputs (dissoc ctx :blyg?)) render/blyg-template)) "no template without a blyg")))

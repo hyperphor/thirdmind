@@ -10,6 +10,7 @@
                  [com.hyperphor/tunamelt "0.2.0"]
                  [org.commonmark/commonmark "0.24.0"]
                  [org.commonmark/commonmark-ext-autolink "0.24.0"]
+                 [org.commonmark/commonmark-ext-gfm-tables "0.24.0"]
                  [org.clojure/data.json "2.5.2"]
                  [hiccup "2.0.0"]
                  [http-kit "2.8.0"]
@@ -23,6 +24,7 @@
             "watch"  ["run" "-m" "hyperphor.thirdmind.watch"]
             "serve"  ["run" "-m" "hyperphor.thirdmind.ui.server"]
             "times"  ["run" "-m" "hyperphor.thirdmind.times"]
+            "fetch-titles" ["run" "-m" "hyperphor.thirdmind.fetch-titles"]
             "replay-ids" ["run" "-m" "hyperphor.thirdmind.identity-replay"]
             "blyg"   ["run" "-m" "hyperphor.thirdmind.blyg.cli"]
             "site"   ["run" "-m" "hyperphor.thirdmind.site.cli"]}

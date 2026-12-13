@@ -6,6 +6,7 @@
             [hyperphor.thirdmind.claude :as claude]
             [hyperphor.thirdmind.config :as config]
             [hyperphor.thirdmind.core :as core]
+            [hyperphor.thirdmind.fetch-titles :as fetch-titles]
             [hyperphor.thirdmind.ids :as ids]
             [hyperphor.thirdmind.ingest :as ingest]
             [hyperphor.thirdmind.parse :as parse]
@@ -47,6 +48,16 @@
                 (if (smart-url/link! cfg rel content url title)
                   (log "smart-url" rel url "→" title)
                   (log "smart-url: not linked (block not found, or file kept changing)" rel url))))}
+   "fetch-titles"
+   {:detect (fn [{:keys [realm]} diff]
+              (let [tag (ingest/page-uri realm (ingest/page-key fetch-titles/tag))]
+                (when (some #(= tag (first %)) (ingest/new-tags diff)) [{:key :page}])))
+    :act    (fn [{:keys [fetch-title] :as cfg} rel _]
+              (log "#FetchTitles" rel)
+              (let [{:keys [titles failed written?]} (fetch-titles/fetch-titles! cfg rel fetch-title)]
+                (doseq [[u t] titles] (log "fetch-titles" rel u "→" t))
+                (doseq [[_ err] failed] (log "fetch-titles:" err))
+                (when-not written? (log "fetch-titles: not written (file kept changing?)" rel))))}
    "ask-claude"
    {:detect (fn [{:keys [realm]} diff]
               (for [[mode b] (ask-claude/triggers realm diff)]
@@ -85,9 +96,9 @@
 (defn blyg-publish!
   "Publish the blyg per config :blygger and :site settings, and push it if anything changed; logs the outcome."
   [{:keys [realm dir site] {:keys [state ids-backup site-repo mount remote author]} :blygger}]
-  (let [site (str site-repo "/" mount)
+  (let [live (str site-repo "/" mount)
         {:keys [status changes report]}
-        (blyg/publish! {:realm realm :graph dir :site site :state state :live site :out site
+        (blyg/publish! {:realm realm :graph dir :site site :state state :live live :out live
                         :ids-backup ids-backup :skip-unchanged? true :author author})]
     (log "blyg publish:" (name status) (if (= status :unchanged) "" (blyg/change-counts changes)))
     (doseq [[uri why] (:skipped report)] (log "blyg: skipped" uri "-" why))
@@ -221,7 +232,7 @@
         db     (or db (:db cfg))]
     (when-not dir
       (println "Usage: lein watch [config.edn | [--write] <graph-dir> [db-path]]")
-      (println "  --write  enable actions that edit the graph (smart URLs, #AskClaude)")
+      (println "  --write  enable actions that edit the graph (smart URLs, #FetchTitles, #AskClaude)")
       (println "  with no arguments, the config in config/ (see config.clj)")
       (System/exit 1))
     (let [realm (or (:realm cfg) (core/realm-for dir))
@@ -230,6 +241,6 @@
       (reset! log-file "target/watch.log")
       (start! {:dir dir :realm realm :db db :write? (boolean write?) :blygger (:blygger cfg)
                 :site (config/site-settings cfg)})
-      (log "Watching" dir "→" db (if write? "(writing: smart URLs, #AskClaude)" "")
+      (log "Watching" dir "→" db (if write? "(writing: smart URLs, #FetchTitles, #AskClaude)" "")
            (if (get-in cfg [:blygger :auto-publish?]) "(auto-publishing #blyg)" ""))
       @(promise))))

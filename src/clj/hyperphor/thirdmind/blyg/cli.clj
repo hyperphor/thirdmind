@@ -119,10 +119,17 @@ details.ask-claude>summary{cursor:pointer} ul.claude{border-left:3px solid #c9b8
 
 (defn- live-manifest [live-dir] (json/read-str (slurp (io/file live-dir "blyg.json")) :key-fn keyword))
 
+(defn site-template
+  "The site build's blyg chrome in the site's output dir, if there is one."
+  [site]
+  (let [f (some-> (:output-dir site) (io/file "assets/blyg-template.html"))]
+    (when (some-> f .isFile) (slurp f))))
+
 (defn site-files
-  "{path text}: the protocol surface plus HTML pages for state, chrome and manifest fields taken
-  from the live blyg at live-dir; author, if given, is merged over the live manifest's."
-  [state live-dir & [author]]
+  "{path text}: the protocol surface plus HTML pages for state, manifest fields taken from the live
+  blyg at live-dir; author, if given, is merged over the live manifest's. Chrome from template (the
+  site's, see site-template), else the live pages."
+  [state live-dir & [author template]]
   (let [m      (live-manifest live-dir)
         origin (:site m)
         opts   {:title (:title m) :author (merge (:author m) author)
@@ -130,7 +137,9 @@ details.ask-claude>summary{cursor:pointer} ul.claude{border-left:3px solid #c9b8
         perm   (some #(when (.isFile (io/file % "index.html")) (slurp (io/file % "index.html")))
                      (.listFiles (io/file live-dir "f")))]
     (merge (w/surface origin opts (:items state))
-           (pages/site-pages {:archive (slurp (io/file live-dir "index.html")) :permalink perm}
+           (pages/site-pages (if template
+                               (pages/templates template origin)
+                               {:archive (slurp (io/file live-dir "index.html")) :permalink perm})
                              origin opts (:items state)))))
 
 (defn write-files!
@@ -247,7 +256,7 @@ details.ask-claude>summary{cursor:pointer} ul.claude{border-left:3px solid #c9b8
              dry-run? :dry-run
              (and skip-unchanged? (not-any? seq (vals ch))) :unchanged
              :else (do (copy-media! out (merge avatar (select-keys @(:media ctx) (referenced-media (:origin ctx) new))))
-                       (write-files! out (site-files new live author))
+                       (write-files! out (site-files new live author (site-template site)))
                        (write-state! state new)
                        (when ids-backup (ids/export! realm ids-backup))
                        :written)))))

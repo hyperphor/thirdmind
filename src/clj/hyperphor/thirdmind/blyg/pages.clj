@@ -1,7 +1,7 @@
 (ns hyperphor.thirdmind.blyg.pages
   "The blyg's HTML pages: archive (index.html) and a permalink page per item (f/{id}/index.html).
-  The site chrome comes from template pages (the live ones), with title and main content replaced,
-  so the blyg keeps the site's look without ThirdMind knowing its nav, css or analytics."
+  The site chrome comes from template pages, with title and main content replaced: the site build's
+  blyg template (see templates) or, failing that, the live pages."
   (:require [clojure.string :as str]
             [hiccup.util :refer [raw-string]]
             [hiccup2.core :as h]
@@ -57,6 +57,15 @@
                          (str/replace-first "</head>" (str (h/html [:link {:rel "icon" :href icon}] [:link {:rel "apple-touch-icon" :href icon}]
                                                                    [:meta {:name "og:image" :content icon}])
                                                            "</head>")))))))
+
+(defn templates
+  "{:archive :permalink} from the site's blyg chrome (site/render's blyg-template), whose links are
+  relative to the site root: a <base> for each page's depth, and the item-JSON link fill retargets."
+  [site-template origin]
+  (let [with (fn [base & extra] (str/replace-first site-template "<head>" (str "<head>" (h/html [:base {:href base}] extra))))]
+    {:archive   (with "../")
+     :permalink (with "../../../" [:link {:rel "alternate" :type "application/json"
+                                          :href (str origin "items/" (apply str (repeat 26 "0")) ".json")}])}))
 
 (defn archive-html [template origin {:keys [title author]} items]
   (let [entries (->> (vals items) (remove #(or (withdrawn? %) (:thread-child? %))) (sort-by :created) reverse)]

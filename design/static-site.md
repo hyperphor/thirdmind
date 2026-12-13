@@ -10,6 +10,11 @@ renaming a file whose case changed. `lein site push` commits only that dir, untr
 not on disk exactly. Release: build `--live`, review the working tree, `lein site push`, then
 `lein blyg mention`. goddinpotty must no longer write the dir.
 
+2026-12-06 (design/restyle-ammdi.md): the build writes the blyg's chrome, `assets/blyg-template.html`
+(the site frame with About and Search); `lein blyg publish` fills it, a `<base>` per page depth, and
+falls back to the live blyg pages without it. When the chrome changes, release in one go:
+`lein site build --no-sync --live`, `lein blyg publish` (it rewrites every page), `lein site push`.
+
 2026-12-05: nothing reads goddinpotty's repo any more. Exit tags, base URL, main page and output
 dir are in the config's `:site`, which blyg reads too (`config/site-settings`); the Twin Pages and
 tweet caches were copied into the ammdi repo; `:static-dir` went (its files were the bundled
