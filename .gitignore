@@ -19,3 +19,4 @@ mt-notes.md
 config/*.edn
 output/
 config/*/
+/.DS_Store
