@@ -61,6 +61,8 @@ src/clj/hyperphor/thirdmind/
   site/repo.clj    — a site from a repo of markdown files (config :repo, no db; design/repo-man.md):
                      page per .md, directory pages, file refs linked, same search/Index/Map;
                      with :guides (JSON an LLM writes: guides + a kind/summary per file) Guides pages
+  site/onefile.clj — a built site as one HTML file (:site :one-file): pages, files, search data in a
+                     gzipped payload; resources/site/onefile.js shows pages by the URL's hash
 resources/site/map.js — client-side page and site maps (Vega) over graphs/map.json
   site/cli.clj     — `lein site published | why | build | push | leaks` (design/static-site.md)
   ask_claude.clj  — `… #AskClaude` / `#AskClaudePage` → answer nested under a #AskClaude wrapper (claude.clj: API)

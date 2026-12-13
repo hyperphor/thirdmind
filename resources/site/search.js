@@ -35,12 +35,13 @@ function addDocs(docs) {
 
 // A site opened from disk can't read files with XMLHttpRequest: there assets/search-data.js
 // sets thirdmindSearchDocs, loaded with a script tag on the first search
+// (or the site is one file, site/onefile.clj, whose script has set it)
 function getDocs(then) {
-    if (window.location.protocol != "file:") {
-	addDocs(JSON.parse(Get("assets/index.js")));
-	then();
-    } else if (typeof thirdmindSearchDocs != "undefined") {
+    if (typeof thirdmindSearchDocs != "undefined") {
 	addDocs(thirdmindSearchDocs);
+	then();
+    } else if (window.location.protocol != "file:") {
+	addDocs(JSON.parse(Get("assets/index.js")));
 	then();
     } else if (!document.getElementById("searchdata")) {
 	var s = document.createElement("script");

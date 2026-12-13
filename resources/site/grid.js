@@ -30,10 +30,13 @@ document.addEventListener("DOMContentLoaded", function () {
 
     // Create the grid
     const eGridDiv = document.getElementById("myGrid");
+    if (!eGridDiv || eGridDiv.childElementCount) return;   // a one-file site runs this for each page
     var grid = new agGrid.createGrid(eGridDiv, gridOptions);
 
     // Fetch data from JSON URL; a site opened from disk can't, so there it's assets/search-data.js
-    if (window.location.protocol == "file:") {
+    if (typeof thirdmindSearchDocs != "undefined") {
+        grid.setGridOption('rowData', thirdmindSearchDocs);
+    } else if (window.location.protocol == "file:") {
         var s = document.createElement("script");
         s.src = "assets/search-data.js";
         s.onload = function () { grid.setGridOption('rowData', thirdmindSearchDocs); };

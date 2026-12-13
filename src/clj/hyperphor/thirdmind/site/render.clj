@@ -12,6 +12,7 @@
             [hyperphor.thirdmind.ingest :as ingest]
             [hyperphor.thirdmind.parse :as parse]
             [hyperphor.thirdmind.site.files :as files]
+            [hyperphor.thirdmind.site.onefile :as onefile]
             [hyperphor.thirdmind.ui.render :as r]
             [hyperphor.tunamelt.core :as t]))
 
@@ -553,7 +554,8 @@
   "Write a site into out: files {path text} and copies [[path File] ...] if changed, and the statics
   from :static-dir into assets/ (each replacing a bundled file of the same name); delete what the
   previous write (out's manifest) wrote that's gone. With :zip (a path), also write the site there as
-  a zip, when anything changed or it's missing. Returns counts."
+  a zip, and with :one-file (a path) as one HTML file (site/onefile.clj), when anything changed or
+  it's missing. Returns counts."
   [ctx out files copies]
   (let [outd    (io/file out)
         statics (for [^java.io.File f (some-> (:static-dir ctx) io/file .listFiles)
@@ -573,10 +575,11 @@
         gone    (remove #(or (now %) (lower (str/lower-case %))) before)]
     (doseq [p gone] (io/delete-file (io/file outd p) true))
     (spit mf (pr-str (vec (sort now))))
-    (merge {:written written :copied copied :deleted (count gone)}
-           (when-let [z (:zip ctx)]
-             (when (or (pos? (+ written copied (count gone))) (not (.isFile (io/file z))))
-               {:zip (zip! out now z)})))))
+    (let [changed? (pos? (+ written copied (count gone)))
+          due      #(when (and % (or changed? (not (.isFile (io/file %))))) %)]
+      (merge {:written written :copied copied :deleted (count gone)}
+             (when-let [z (due (:zip ctx))] {:zip (zip! out now z)})
+             (when-let [f (due (:one-file ctx))] {:one-file (onefile/write! out now f)})))))
 
 (defn build!
   "Write the site into out (see write!): pages, index.html and bundled assets, referenced graph images
@@ -590,6 +593,6 @@
                                      :let [f (io/file (:graph-dir ctx) "assets" p)] :when (.isFile f)]
                                  [(str "assets/" p) f])
                                (extra false)))]
-    (merge {:pages (count (:slugs ctx))} (dissoc r :zip)
+    (merge {:pages (count (:slugs ctx))} (dissoc r :zip :one-file)
            {:linked (count (:files linked)) :missing (:missing linked [])}
-           (select-keys r [:zip]))))
+           (select-keys r [:zip :one-file]))))

@@ -75,7 +75,8 @@
 (def ^:private usage
   "lein site published [--list] | why <page name>[, <page name>...]
   | build [--out dir] [--live]   (default :site :build-dir; --live: the live site, :output-dir)
-                   with :site :zip, also zipped to that path
+                   with :site :zip, also zipped to that path; with :site :one-file, also written
+                   there as one HTML file that opens with a double-click
                    with :repo in place of :graph, a site from that repo's markdown files (no db)
   | push [message]   commit and push only the live site dir (to :site :remote, default website)
   | leaks [dir]      unpublished blocks whose text shows in a built page (default the live site)

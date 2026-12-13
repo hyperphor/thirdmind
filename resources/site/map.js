@@ -33,11 +33,13 @@ function thirdmindNeighborhood(g, from, n, maxDegree) {
 }
 
 function thirdmindSpec(g, members, isStart, o) {
+    // a one-file site (site/onefile.clj) sets thirdmindHref: its pages are #Page.html
+    var href = typeof thirdmindHref === "function" ? thirdmindHref : function (l) { return l; };
     var pos = {};
     members.forEach(function (i, k) { pos[i] = k; });
     var nodes = members.map(function (i, k) {
         var d = g.nodes[i].depth || 0;
-        return {name: g.nodes[i].name, link: g.nodes[i].link, index: k,
+        return {name: g.nodes[i].name, link: href(g.nodes[i].link), index: k,
                 group: isStart(i) ? 0 : 1,
                 size: 50 + Math.pow(3 * (12 - d), 2)};   // the circle's area
     });
