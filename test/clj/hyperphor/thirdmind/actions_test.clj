@@ -4,6 +4,7 @@
             [clojure.test :refer [deftest is testing use-fixtures]]
             [hyperphor.thirdmind.ask-claude :as ac]
             [hyperphor.thirdmind.core :as core]
+            [hyperphor.thirdmind.fetch-titles :as ft]
             [hyperphor.thirdmind.parse :as parse]
             [hyperphor.thirdmind.smart-url :as su]
             [hyperphor.thirdmind.watch :as watch]
@@ -117,6 +118,33 @@
     (run! #(%) @queued)
     (is (= "- NATO uses [Title of bfo](https://a.org/bfo) as a standard. It isn't going well.\n"
            (read-page "pages/Typed.md")))))
+
+(deftest fetch-titles-action
+  (write! "pages/Old.md" (str "- old https://a.org/one and https://a.org/one again\n"
+                              "\t- https://a.org/bad\n"
+                              "- `https://a.org/code` [x](https://a.org/linked)\n"
+                              "- #AskClaude\n\t- answer https://a.org/ans\n"))
+  (let [known (watch/init! *cfg*)
+        cfg   (assoc *cfg* :fetch-title (fn [u] (swap! calls conj [:fetch u])
+                                          (if (str/ends-with? u "bad") (throw (ex-info "HTTP 404" {}))
+                                              (str "Title of " (last (str/split u #"/"))))))]
+    (is (empty? @calls) "existing bare URLs alone don't fire")
+    (write! "pages/Old.md" (str (read-page "pages/Old.md") "- #FetchTitles\n"))
+    (watch/sync! cfg known)
+    (is (= [[:fetch "https://a.org/one"] [:fetch "https://a.org/bad"]] @calls)
+        "each URL fetched once; code, links and answers skipped")
+    (is (= (str "- old [Title of one](https://a.org/one) and [Title of one](https://a.org/one) again\n"
+                "\t- https://a.org/bad\n"
+                "- `https://a.org/code` [x](https://a.org/linked)\n"
+                "- #AskClaude\n\t- answer https://a.org/ans\n"
+                "- #FetchedTitles\n")
+           (read-page "pages/Old.md")))))
+
+(deftest fetch-titles-units
+  (is (= "- done #FetchedTitles ok" (ft/mark-done "- done #FetchTitles ok")))
+  (is (= "#FetchedTitles" (ft/mark-done "#[[FetchTitles]]")))
+  (is (ft/tagged? "x #fetchtitles"))
+  (is (not (ft/tagged? "`#FetchTitles` and #FetchTitlesX"))))
 
 (deftest ask-claude-action
   (let [known (watch/init! *cfg*)]

@@ -122,7 +122,7 @@
 
 ;;; Rewrite
 
-(defn- link-line
+(defn link-line
   "line with each bare occurrence of url replaced by [title](url), right to left."
   [line url title]
   (reduce (fn [s [a b u]] (if (= u url) (str (subs s 0 a) "[" title "](" url ")" (subs s b)) s))

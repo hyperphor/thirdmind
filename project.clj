@@ -24,6 +24,7 @@
             "watch"  ["run" "-m" "hyperphor.thirdmind.watch"]
             "serve"  ["run" "-m" "hyperphor.thirdmind.ui.server"]
             "times"  ["run" "-m" "hyperphor.thirdmind.times"]
+            "fetch-titles" ["run" "-m" "hyperphor.thirdmind.fetch-titles"]
             "replay-ids" ["run" "-m" "hyperphor.thirdmind.identity-replay"]
             "blyg"   ["run" "-m" "hyperphor.thirdmind.blyg.cli"]
             "site"   ["run" "-m" "hyperphor.thirdmind.site.cli"]}
