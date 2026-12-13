@@ -7,7 +7,9 @@
   text (`docs/X.md`, X.md) becomes a link when it names a page. Search, the Index grid and the maps
   work as on a graph's site, and with :suffix-links? the site works opened from disk.
   Settings are the config's :site, as for a graph, with :main-page a path (default README.md) and
-  :exclude regexes over paths (files git ignores, and dot files, are always left out)."
+  :exclude regexes over paths (files git ignores, and dot files, are always left out). With :guides,
+  a JSON file of reading guides and a classification of the files (an LLM's work, see read-guides),
+  there are Guides pages too (level 1)."
   (:require [clojure.java.io :as io]
             [clojure.java.shell :as sh]
             [clojure.data.json :as json]
@@ -275,7 +277,49 @@
         far (inc (apply max 0 (vals d)))]
     (fn [p] (get d p far))))
 
+;;; Guides (repo-man level 1): reading paths and classification an LLM wrote, read from :guides,
+;;; a JSON file:
+;;;   {"title": "Guides", "intro": "markdown",
+;;;    "kinds":  [{"id": "design", "label": "Design docs and specs"}, ...],
+;;;    "guides": [{"id": "start-here", "title": "Start here", "summary": "markdown", "track": true,
+;;;                "sections": [{"title": "...", "text": "markdown",
+;;;                              "pages": ["README.md", {"path": "x/Y.md", "note": "markdown"}, ...]}]}],
+;;;    "pages":  {"x/Y.md": {"kind": "design", "summary": "one line"}, ...}}
+;;; A track is read in order (numbered); a topic guide is its main document, then the details.
+
+(defn read-guides
+  "The guides file, normalized: :guides with each section's :pages as [{:path :note}]."
+  [file]
+  (let [g (json/read-str (slurp file))]
+    {:title  (get g "title" "Guides")
+     :intro  (get g "intro")
+     :kinds  (vec (for [k (get g "kinds")] [(get k "id") (get k "label" (get k "id"))]))
+     :pages  (get g "pages" {})
+     :guides (vec (for [x (get g "guides")]
+                    {:id (get x "id") :title (get x "title") :summary (get x "summary") :track? (boolean (get x "track"))
+                     :sections (vec (for [sc (get x "sections")]
+                                      {:title (get sc "title") :text (get sc "text")
+                                       :pages (vec (for [it (get sc "pages")]
+                                                     (if (string? it) {:path it} {:path (get it "path") :note (get it "note")})))}))}))}))
+
+(defn guide-slug [id] (str "Guide." (slug-part id)))
+
+(defn- guide-paths [g] (mapv :path (mapcat :pages (:sections g))))
+
+(defn- md-inline [s] (raw-string (inline-html (str s))))
+
+(defn- md-block [s] (when s (raw-string (markdown->html (str s)))))
+
 ;;; Rendering
+
+(defn- page-a [{:keys [ctx page-of]} p & [text]]
+  [:a.pagelink {:href (render/href ctx (page-slug p))} (or text (:title (page-of p)))])
+
+(defn- info [{:keys [guides]} p] (get-in guides [:pages p]))
+
+(defn- kind-badge [{:keys [guides] :as site} p]
+  (when-let [k (get (info site p) "kind")]
+    [:span.kind {:class (str "kind-" (slug-part k))} (or (some (fn [[id label]] (when (= id k) label)) (:kinds guides)) k)]))
 
 (defn- breadcrumb [{:keys [ctx root dirs]} path]
   (let [ds (reverse (rest (take-while some? (iterate #(when (seq %) (dir-of %)) path))))]
@@ -299,25 +343,40 @@
                               [:li [:span {:style (str "width: " (* 15 (- lvl 2)) "px;")}] [:a {:href (str "#" a)} text]])]))))
 
 (defn- listing
-  "Hiccup for directory d: its subdirectories, then its pages (current marked)."
-  [{:keys [ctx dirs by-dir page-of]} d current]
+  "Hiccup for directory d: its subdirectories, then its pages (current marked; with summaries? their
+  summaries)."
+  [{:keys [ctx dirs by-dir page-of] :as site} d current & [summaries?]]
   [:ul.ulz
    (for [s (sort (filter #(= d (dir-of %)) (disj dirs "")))]
      [:li [:a.pagelink {:href (render/href ctx (dir-slug s))} (base-name s) "/"]])
    (for [p (by-dir d)]
-     [:li (if (= p current)
-            [:b (:title (page-of p))]
-            [:a.pagelink {:href (render/href ctx (page-slug p))} (:title (page-of p))])])])
+     [:li (if (= p current) [:b (:title (page-of p))] (page-a site p))
+      (when summaries? (when-let [sm (get (info site p) "summary")] [:span.summary " — " (md-inline sm)]))])])
 
 (defn- dir-widget [{:keys [ctx root] :as site} path]
   (let [d (dir-of path)]
     (render/card [:a.pagelink {:href (render/href ctx (dir-slug d))} (if (= d "") (.getName ^File root) (str d "/"))]
                  (listing site d path))))
 
-(defn- incoming-widget [{:keys [ctx incoming page-of]} path]
+(defn- incoming-widget [{:keys [ctx incoming page-of] :as site} path]
   (when-let [ps (seq (sort-by #(str/lower-case (:title (page-of %))) (incoming path)))]
-    (render/card "Incoming links"
-                 [:ul.ulz (for [p ps] [:li [:a.pagelink {:href (render/href ctx (page-slug p))} (:title (page-of p))]])])))
+    (render/card "Incoming links" [:ul.ulz (for [p ps] [:li (page-a site p)])])))
+
+(defn- guides-widget
+  "Where path sits in each guide that has it: the step, and the previous and next documents."
+  [{:keys [ctx guides] :as site} path]
+  (when-let [gs (seq (for [g (:guides guides) :let [ps (guide-paths g) i (.indexOf ^java.util.List ps path)] :when (>= i 0)]
+                       [g ps i]))]
+    (render/card [:a.pagelink {:href (render/href ctx "Guides")} "In the guides"]
+                 [:ul.ulz
+                  (for [[g ps i] gs]
+                    [:li.guide-step
+                     [:div [:a.pagelink {:href (render/href ctx (guide-slug (:id g)))} (:title g)]
+                      [:span.summary " " (inc i) " of " (count ps)]]
+                     [:div.prevnext
+                      (when (pos? i) (list "← " (page-a site (ps (dec i)))))
+                      (when (and (pos? i) (< (inc i) (count ps))) [:br])
+                      (when (< (inc i) (count ps)) (list "→ " (page-a site (ps (inc i)))))]])])))
 
 (defn- page-frame [{:keys [ctx page-of] :as site} {:keys [title title-html slug contents widgets]}]
   (str (h/html
@@ -327,9 +386,11 @@
 
 (defn- page-html [{:keys [ctx] :as site} {:keys [path slug title title-md]} html]
   (page-frame site {:title title :title-html (inline-html title-md) :slug slug
-                    :contents [:div [:div.repo-head (breadcrumb site path) (source-link site path)] [:hr]
-                               [:div.mdoc (raw-string html)] [:hr]]
-                    :widgets [(contents-widget html)
+                    :contents [:div [:div.repo-head (breadcrumb site path) (source-link site path)
+                                     (when-let [b (kind-badge site path)] (list " " b))]
+                               (when-let [sm (get (info site path) "summary")] [:p.lede (md-inline sm)])
+                               [:hr] [:div.mdoc (raw-string html)] [:hr]]
+                    :widgets [(guides-widget site path) (contents-widget html)
                               (when (:map-widget? ctx true) (render/map-widget ctx slug))
                               (dir-widget site path) (incoming-widget site path)]}))
 
@@ -339,9 +400,56 @@
                       :title-html (escape-html (if (= d "") (.getName ^File root) (str d "/")))
                       :slug (dir-slug d)
                       :contents [:div [:div.repo-head (breadcrumb site d)] [:hr]
-                                 (when readme [:p "See " [:a.pagelink {:href (render/href ctx (page-slug readme))} (base-name readme)]])
-                                 [:div.mdoc (listing site d nil)]]
+                                 (when readme [:p "See " (page-a site readme (base-name readme))])
+                                 [:div.mdoc (listing site d nil true)]]
                       :widgets []})))
+
+(defn- doc-item
+  "A document in a guide or list: link, kind (unless badge? false), then the note (or its summary)."
+  [{:keys [pages] :as site} p note & [badge?]]
+  (if (pages p)
+    (list (page-a site p) (when (not= badge? false) (list " " (kind-badge site p)))
+          (when-let [t (or note (get (info site p) "summary"))] [:div.summary (md-inline t)]))
+    [:span.missing p]))
+
+(defn- guide-html [{:keys [ctx guides] :as site} g]
+  (let [starts (reductions + 1 (map (comp count :pages) (:sections g)))]
+    (page-frame site {:title (render/plain (inline-html (:title g))) :title-html (inline-html (:title g))
+                      :slug (guide-slug (:id g))
+                      :contents [:div [:div.repo-head [:a.pagelink {:href (render/href ctx "Guides")} (:title guides)]
+                                       " · " (if (:track? g) "a reading track" "a topic guide")]
+                                 (when (:summary g) [:div.lede (md-block (:summary g))])
+                                 [:hr]
+                                 (into [:div.mdoc.guide]
+                                       (for [[sc start] (map vector (:sections g) starts)]
+                                         (list (when (:title sc) [:h2 {:id (heading-id (:title sc))} (md-inline (:title sc))])
+                                               (md-block (:text sc))
+                                               [(if (:track? g) :ol :ul) (when (:track? g) {:start start})
+                                                (for [{:keys [path note]} (:pages sc)] [:li (doc-item site path note)])])))]
+                      :widgets [(render/card "Other guides"
+                                             [:ul.ulz (for [o (:guides guides) :when (not= o g)]
+                                                        [:li [:a.pagelink {:href (render/href ctx (guide-slug (:id o)))} (md-inline (:title o))]])])]})))
+
+(defn- guides-home [{:keys [ctx guides page-paths page-of] :as site}]
+  (let [by-kind (group-by #(get (info site %) "kind") page-paths)
+        kinds   (concat (:kinds guides) (for [k (sort (remove (set (map first (:kinds guides))) (keys by-kind))) :when k] [k k]))]
+    (page-frame site {:title (:title guides) :title-html (escape-html (:title guides)) :slug "Guides"
+                      :contents [:div (when (:intro guides) [:div.lede (md-block (:intro guides))]) [:hr]
+                                 [:div.mdoc
+                                  [:ul.guides
+                                   (for [g (:guides guides)]
+                                     [:li [:a.pagelink {:href (render/href ctx (guide-slug (:id g)))} (md-inline (:title g))]
+                                      [:span.summary " · " (if (:track? g) "track" "topic") ", " (count (guide-paths g)) " documents"]
+                                      (when (:summary g) [:div.summary (md-block (:summary g))])])]
+                                  [:h2 {:id "by-kind"} "Every document, by kind"]
+                                  (for [[k label] kinds :when (by-kind k)]
+                                    (list [:h3 {:id (str "kind-" (slug-part k))} label " " [:span.summary "(" (count (by-kind k)) ")"]]
+                                          [:ul (for [p (sort-by #(str/lower-case (:title (page-of %))) (by-kind k))]
+                                                 [:li (doc-item site p nil false)])]))
+                                  (when-let [ps (seq (by-kind nil))]
+                                    (list [:h3 "Not classified"] [:ul (for [p ps] [:li (page-a site p)])]))]]
+                      :widgets [(render/card "Guides" [:ul.ulz (for [g (:guides guides)]
+                                                                 [:li [:a.pagelink {:href (render/href ctx (guide-slug (:id g)))} (md-inline (:title g))]])])]})))
 
 ;;; The site
 
@@ -372,20 +480,25 @@
 
 (defn build!
   "Write the site for the markdown files in repo into out (see render/write!). settings: the config's
-  :site. Returns counts."
+  :site; with :guides (a JSON file, see read-guides) also the Guides pages, and :main-page may be
+  \"Guides\". Returns counts, and :guide-missing: paths the guides name that aren't pages."
   [repo settings out]
   (let [root    (.getCanonicalFile (io/file repo))
         all     (repo-files root (concat default-exclude (map re-pattern (:exclude settings))))
         paths   (filter md? all)
         page-of (into {} (for [p paths] [p (load-page root p)]))
+        guides  (some-> (:guides settings) read-guides)
         main    (:main-page settings "README.md")
-        _       (when-not (page-of main) (throw (ex-info (str "No main page " main " in " root) {})))
-        ctx     (merge {:navbar [["Directory" "Dir"] ["All Pages" "Index"] ["Map" "Map"]]}
+        home?   (and guides (= main "Guides"))
+        _       (when-not (or home? (page-of main)) (throw (ex-info (str "No main page " main " in " root) {})))
+        ctx     (merge {:navbar (into (if guides [["Guides" "Guides"]] [])
+                                      [["Directory" "Dir"] ["All Pages" "Index"] ["Map" "Map"]])}
                        settings
-                       {:main-slug (page-slug main) :brand (:brand settings (:short-title settings (.getName root)))
+                       {:main-slug (if home? "Guides" (page-slug main))
+                        :brand (:brand settings (:short-title settings (.getName root)))
                         :canon (constantly nil) :slugs {}})
         site    {:ctx ctx :root root :pages (set paths) :page-paths paths :files (set all)
-                 :dirs (set (mapcat dirs-of paths)) :page-of page-of
+                 :dirs (set (mapcat dirs-of paths)) :page-of page-of :guides guides
                  :by-dir (into {} (for [[d ps] (group-by dir-of paths)] [d (page-order page-of ps)]))
                  :source-url (source-url root settings)
                  :by-href (into {} (for [p paths] [(render/href ctx (page-slug p)) p]))}
@@ -398,32 +511,50 @@
         ;; the README nearest above p (in its dir, or an ancestor's for a README)
         readme  (fn [p] (some #(when-let [[k r] (dir-target site %)] (when (and (= k :page) (not= r p)) r)) (dirs-of p)))
         links   (into {} (for [p paths] [p (disj (page-hrefs site (html p)) p)]))
-        ;; for the map and depths: links, and a README to the pages under it
-        down    (merge-with into links (group-by readme (filter readme paths)))
-        depth   (depths main #(get down % []))
+        ;; map nodes: pages by path, and guides as "guide:<id>" under "guides"
+        gkey    #(str "guide:" (:id %))
+        gs      (:guides guides)
+        ;; for the map and depths: links, a README to the pages under it, a guide to its documents
+        down    (merge-with into links (group-by readme (filter readme paths))
+                            (into {} (for [g gs] [(gkey g) (filterv page-of (guide-paths g))]))
+                            (when guides {"guides" (mapv gkey gs)}))
+        start   (cond home? "guides" (page-of main) main)
+        depth   (depths start #(get down % []))
         site    (assoc site :incoming (reduce (fn [m [p ts]] (reduce #(update %1 %2 (fnil conj #{}) p) m ts)) {} links))
         dates   (git-dates root)
-        order   (vec (sort-by #(str/lower-case (:title (page-of %))) paths))
-        idx     (zipmap order (range))
+        gnodes  (concat (for [g gs] [(gkey g) (render/plain (inline-html (:title g))) (guide-slug (:id g))])
+                        (when guides [["guides" (:title guides) "Guides"]]))
+        nodes   (vec (sort-by #(str/lower-case (second %))
+                              (concat (for [p paths] [p (:title (page-of p)) (page-slug p)]) gnodes)))
+        idx     (zipmap (map first nodes) (range))
+        gpages  (when guides (cons ["Guides" (guides-home site)] (for [g gs] [(guide-slug (:id g)) (guide-html site g)])))
+        ghtml   (into {} gpages)
         index   (json/write-str
-                 (vec (map-indexed (fn [i p]
-                                     (let [body (render/plain (html p))]
-                                       {:id i :url (render/href ctx (page-slug p)) :title (:title (page-of p)) :body body
-                                        :depth (depth p) :size (count body)
-                                        :date (or (get dates p)
-                                                  (render/iso-day (.lastModified (io/file root p))))}))
-                                   order))
+                 (vec (map-indexed (fn [i [k title slug]]
+                                     (let [body (render/plain (or (html k) (ghtml slug) ""))]
+                                       (cond-> {:id i :url (render/href ctx slug) :title title :body body
+                                                :depth (depth k) :size (count body)}
+                                         (page-of k) (assoc :date (or (get dates k)
+                                                                      (render/iso-day (.lastModified (io/file root k))))))))
+                                   nodes))
                  :escape-slash false)
         edges   (set (for [[p ts] down, t ts :let [a (idx p) b (idx t)] :when (and a b (not= a b))]
                        [(min a b) (max a b)]))
-        nbrs    (reduce (fn [v [a b]] (-> v (update a conj b) (update b conj a))) (vec (repeat (count order) [])) edges)
-        mapj    (json/write-str {:nodes (for [p order] {:name (:title (page-of p)) :link (render/href ctx (page-slug p))
-                                                       :depth (depth p) :entry (= p main)})
+        nbrs    (reduce (fn [v [a b]] (-> v (update a conj b) (update b conj a))) (vec (repeat (count nodes) [])) edges)
+        mapj    (json/write-str {:nodes (for [[k title slug] nodes] {:name title :link (render/href ctx slug)
+                                                                     :depth (depth k) :entry (= k start)})
                                  :nbrs  (map sort nbrs)}
                                 :escape-slash false)
         pages   (concat (for [p paths] [(page-slug p) (page-html site (page-of p) (html p))])
-                        (for [d (:dirs site)] [(dir-slug d) (dir-html site d)]))
+                        (for [d (:dirs site)] [(dir-slug d) (dir-html site d)])
+                        gpages)
         extra   (group-by #(string? (val %)) (:files plan))
         r       (render/write! ctx out (into (render/site-files ctx index mapj pages) (extra true)) (extra false))]
-    (merge {:pages (count paths) :dirs (count (:dirs site))} (dissoc r :zip)
-           {:linked (count (:files plan)) :missing (:missing plan)} (select-keys r [:zip]))))
+    (merge {:pages (count paths) :dirs (count (:dirs site))}
+           (when guides {:guides (count gs)
+                         :classified (count (filter #(get (info site %) "kind") paths))})
+           (dissoc r :zip :one-file)
+           {:linked (count (:files plan)) :missing (:missing plan)}
+           (when guides
+             {:guide-missing (vec (distinct (remove page-of (concat (mapcat guide-paths gs) (keys (:pages guides))))))})
+           (select-keys r [:zip :one-file]))))

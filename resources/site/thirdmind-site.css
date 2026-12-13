@@ -23,3 +23,19 @@ blockquote > p { margin-bottom: 0.5em; }
 .mdoc a.missing { color: inherit; font-weight: inherit; border-bottom: 1px dotted #999; }
 .repo-head { font-size: 90%; color: #666; }
 .repo-head .file { font-weight: bold; }
+
+/* Guides (site/repo level 1): a document's kind and summary */
+.kind { display: inline-block; font-size: 75%; font-weight: 600; padding: 0.05em 0.5em; border-radius: 0.8em;
+        background: #EEF1F4; color: #46525E; vertical-align: 0.1em; white-space: nowrap; }
+.lede { font-size: 110%; color: #333; margin: 0.6em 0 0; }
+.lede p:last-child { margin-bottom: 0; }
+.summary { color: #666; font-weight: normal; }
+div.summary { font-size: 92%; margin-bottom: 0.4em; }
+div.summary p:last-child { margin-bottom: 0; }
+.guide li { margin-bottom: 0.3em; }
+ul.guides { list-style: none; padding-left: 0; }
+ul.guides > li { margin-bottom: 0.8em; }
+.guide-step { display: block; margin-bottom: 0.6em; }
+.prevnext { font-size: 90%; }
+/* goddinpotty's css runs h1-h3 inline (for outline blocks); documents need them as blocks */
+.mdoc h1, .mdoc h2, .mdoc h3 { display: block; }

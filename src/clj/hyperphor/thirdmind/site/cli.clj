@@ -131,8 +131,9 @@
   (let [opts (:site cfg)
         out  (or (second (drop-while #(not= "--out" %) more)) (:build-dir opts) "target/site")
         r    (repo/build! (:repo cfg) opts out)]
-    (println (dissoc r :missing) "→" out)
-    (doseq [u (:missing r)] (println "  file: link to no file:" u))))
+    (println (dissoc r :missing :guide-missing) "→" out)
+    (doseq [u (:missing r)] (println "  file: link to no file:" u))
+    (doseq [p (:guide-missing r)] (println "  guides name no page:" p))))
 
 (defn -main [& args]
   (when-not (#{"published" "why" "build" "push" "leaks"} (first args))

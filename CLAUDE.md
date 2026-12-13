@@ -59,7 +59,8 @@ src/clj/hyperphor/thirdmind/
   site/files.clj   — local files that published file: links reach (crawling HTML/CSS refs), copied
                      into linked-files/ in their own layout; absolute links made relative
   site/repo.clj    — a site from a repo of markdown files (config :repo, no db; design/repo-man.md):
-                     page per .md, directory pages, file refs linked, same search/Index/Map
+                     page per .md, directory pages, file refs linked, same search/Index/Map;
+                     with :guides (JSON an LLM writes: guides + a kind/summary per file) Guides pages
 resources/site/map.js — client-side page and site maps (Vega) over graphs/map.json
   site/cli.clj     — `lein site published | why | build | push | leaks` (design/static-site.md)
   ask_claude.clj  — `… #AskClaude` / `#AskClaudePage` → answer nested under a #AskClaude wrapper (claude.clj: API)

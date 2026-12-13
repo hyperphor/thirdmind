@@ -66,3 +66,39 @@
                             [:written :copied :deleted]))
             "a second build changes nothing"))
       (finally (run! rm-rf [src out])))))
+
+(deftest guides
+  (let [src (tmp-dir "guides-src") out (tmp-dir "guides-out")
+        gf  (java.io.File/createTempFile "guides" ".json")]
+    (try
+      (put src "README.md" "# Top\n")
+      (put src "a.md" "# A\n")
+      (put src "b.md" "# B\n")
+      (spit gf (json/write-str
+                {"title" "Guides" "intro" "Read *these*."
+                 "kinds" [{"id" "design" "label" "Designs"}]
+                 "guides" [{"id" "start" "title" "Start here" "track" true "summary" "First."
+                            "sections" [{"title" "One" "pages" ["README.md" {"path" "a.md" "note" "Then A."}]}
+                                        {"title" "Two" "pages" ["b.md" "gone.md"]}]}]
+                 "pages" {"a.md" {"kind" "design" "summary" "About *A*."}}}))
+      (let [r     (repo/build! src {:page-suffix ".html" :suffix-links? true :main-page "Guides" :guides (str gf)} out)
+            page  #(slurp (io/file out (str % ".html")))
+            home  (page "Guides")
+            guide (page "Guide.start")
+            a     (page "a")]
+        (is (= {:guides 1 :classified 1 :guide-missing ["gone.md"]} (select-keys r [:guides :classified :guide-missing])))
+        (is (str/includes? (slurp (io/file out "index.html")) "url=Guides.html") "Guides is the front page")
+        (is (str/includes? home "Guide.start.html"))
+        (is (str/includes? home "<h3 id=\"kind-design\">Designs") "documents listed by kind")
+        (is (str/includes? guide "<ol start=\"3\">") "a track numbers on across sections")
+        (is (str/includes? guide "Then A.") "a guide's note")
+        (is (str/includes? guide "<span class=\"missing\">gone.md</span>"))
+        (is (str/includes? a "<p class=\"lede\">About <em>A</em>.</p>") "a page's summary")
+        (is (str/includes? a "<span class=\"kind kind-design\">Designs</span>"))
+        (is (str/includes? a "2 of 4") "its place in the guide")
+        (is (str/includes? a "href=\"README.html\"") "previous")
+        (is (str/includes? a "href=\"b.html\"") "next")
+        (is (some #(= "Start here" (:title %))
+                  (json/read-str (slurp (io/file out "assets/index.js")) :key-fn keyword))
+            "guides are searched"))
+      (finally (run! rm-rf [src out]) (.delete gf)))))
