@@ -535,27 +535,66 @@
     (.setLastModified dst (.lastModified src))
     true))
 
+(defn- launcher
+  "A top-level index.html for a site in folder dir (out): a redirect to where out's index.html goes."
+  [out dir]
+  (let [f      (io/file out "index.html")
+        target (str dir "/" (or (when (.isFile f)
+                                  (some->> (slurp f) (re-find #"content=\"\d+;\s*url=([^\"]+)\"") second
+                                           (#(str/replace % "&amp;" "&"))))
+                                "index.html"))]
+    (str (h/html {:mode :html}
+                 [:html [:head [:meta {:charset "utf-8"}]
+                         [:meta {:http-equiv "refresh" :content (str "0; url=" target)}]]
+                  [:body [:p "Opening " [:a {:href target} "the site"] "…"]]]))))
+
 (defn zip!
-  "Write zip-file holding the files at paths (relative to out) under a folder named for out."
-  [out paths zip-file]
-  (let [outd (io/file out) top (.getName (.getCanonicalFile outd)) zf (io/file zip-file)
-        tmp  (io/file (str zip-file ".tmp"))]
+  "Write zip-file holding the files at paths (relative to out) in a folder dir (default site), with an
+  index.html beside it that opens the site: unpacked, there's one thing to click."
+  [out paths zip-file & [dir]]
+  (let [dir  (or dir "site")
+        outd (io/file out) zf (io/file zip-file)
+        tmp  (io/file (str zip-file ".tmp"))
+        time (.lastModified (io/file outd "index.html"))]
     (io/make-parents zf)
     (with-open [z (java.util.zip.ZipOutputStream. (io/output-stream tmp))]
+      (.putNextEntry z (doto (java.util.zip.ZipEntry. "index.html") (.setTime time)))
+      (.write z (.getBytes ^String (launcher out dir) "UTF-8"))
+      (.closeEntry z)
       (doseq [p (sort paths) :let [f (io/file outd p)] :when (.isFile f)]
-        (.putNextEntry z (doto (java.util.zip.ZipEntry. (str top "/" p)) (.setTime (.lastModified f))))
+        (.putNextEntry z (doto (java.util.zip.ZipEntry. (str dir "/" p)) (.setTime (.lastModified f))))
         (io/copy f z)
         (.closeEntry z)))
     (java.nio.file.Files/move (.toPath tmp) (.toPath zf)
                               (into-array java.nio.file.CopyOption [java.nio.file.StandardCopyOption/REPLACE_EXISTING]))
     (str zf)))
 
+(declare write-flat!)
+
 (defn write!
   "Write a site into out: files {path text} and copies [[path File] ...] if changed, and the statics
   from :static-dir into assets/ (each replacing a bundled file of the same name); delete what the
   previous write (out's manifest) wrote that's gone. With :zip (a path), also write the site there as
   a zip, and with :one-file (a path) as one HTML file (site/onefile.clj), when anything changed or
-  it's missing. Returns counts."
+  it's missing. With :nest (a folder name, eg \"site\") the site goes in out/<nest>/, with only an
+  index.html that opens it beside it: the layout of the zip. Returns counts."
+  [ctx out files copies]
+  (if-let [dir (:nest ctx)]
+    (let [top (io/file out)
+          mf  (io/file top manifest-name)]
+      ;; a flat build there before: take its files away
+      (when (.isFile mf)
+        (doseq [p (edn/read-string (slurp mf))] (io/delete-file (io/file top p) true))
+        (io/delete-file mf true)
+        (doseq [^java.io.File d (reverse (file-seq top))
+                :when (and (.isDirectory d) (not= d top) (empty? (.list d)))]
+          (.delete d)))
+      (let [r (write! (-> ctx (dissoc :nest) (assoc :zip-dir dir)) (io/file top dir) files copies)]
+        (write-if-changed! (io/file top "index.html") (launcher (io/file top dir) dir))
+        r))
+    (write-flat! ctx out files copies)))
+
+(defn- write-flat!
   [ctx out files copies]
   (let [outd    (io/file out)
         statics (for [^java.io.File f (some-> (:static-dir ctx) io/file .listFiles)
@@ -578,7 +617,7 @@
     (let [changed? (pos? (+ written copied (count gone)))
           due      #(when (and % (or changed? (not (.isFile (io/file %))))) %)]
       (merge {:written written :copied copied :deleted (count gone)}
-             (when-let [z (due (:zip ctx))] {:zip (zip! out now z)})
+             (when-let [z (due (:zip ctx))] {:zip (zip! out now z (:zip-dir ctx))})
              (when-let [f (due (:one-file ctx))] {:one-file (onefile/write! out now f)})))))
 
 (defn build!

@@ -101,8 +101,23 @@
                 r  (render/build! (assoc ctx :zip z) out)
                 es (with-open [zf (java.util.zip.ZipFile. z)] (set (map #(.getName %) (enumeration-seq (.entries zf)))))]
             (is (= z (:zip r)) "written when missing, though nothing else changed")
-            (is (es (str (.getName out) "/Home")))
-            (is (es (str (.getName out) "/linked-files/" (.getName src) "/docs/report.html")))
+            (is (es "site/Home"))
+            (is (es (str "site/linked-files/" (.getName src) "/docs/report.html")))
+            (is (es "index.html") "a launcher beside site/")
+            (is (str/includes? (with-open [zf (java.util.zip.ZipFile. z)]
+                                 (slurp (.getInputStream zf (.getEntry zf "index.html"))))
+                               "url=site/")
+                "which opens the site")
             (is (not-any? #(str/includes? % ".thirdmind-site") es))
-            (is (nil? (:zip (render/build! (assoc ctx :zip z) out))) "not rewritten when nothing changed"))))
+            (is (nil? (:zip (render/build! (assoc ctx :zip z) out))) "not rewritten when nothing changed")))
+        (testing ":nest: the build folder laid out like the zip"
+          (io/delete-file (io/file out "site.zip"))
+          (render/build! (assoc ctx :nest "site") out)
+          (is (= #{"index.html" "site"} (set (.list out))) "the flat build's files are gone")
+          (is (.isFile (io/file out "site" "Home")))
+          (is (.isFile (io/file out "site" "linked-files" (.getName src) "docs" "report.html")))
+          (is (str/includes? (slurp (io/file out "index.html")) "url=site/"))
+          (is (= {:written 0 :copied 0 :deleted 0}
+                 (select-keys (render/build! (assoc ctx :nest "site") out) [:written :copied :deleted]))
+              "a second build changes nothing")))
       (finally (core/delete-store-files! db) (run! rm-rf [src graph out])))))
