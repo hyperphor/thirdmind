@@ -1,0 +1,19 @@
+;; ThirdMind config: a site from the <NAME> repo's markdown files (skills/repo-site).
+;;   lein site status config/<NAME>.edn     ; what the guides don't cover yet
+;;   lein site build  config/<NAME>.edn     ; → output/<NAME>/ (open index.html), the zip, the one file
+{:repo "<ABSOLUTE PATH OF THE REPO>"
+
+ :site
+ {:main-page     "Guides"                   ; the Guides front page; "README.md" (or any path) until guides.json exists
+  :guides        "config/<NAME>/guides.json" ; reading guides + a kind/summary per file, written by Claude
+  :build-dir     "output/<NAME>"
+  :nest          "site"                     ; build folder holds index.html + site/, like the zip
+  :zip           "output/<NAME>.zip"
+  :one-file      "output/<NAME>.html"       ; the whole site as one file that opens with a double-click
+  :page-suffix   ".html"
+  :suffix-links? true                       ; works opened from disk
+  ;; :exclude    ["^vendor/" "^test/resources/"]   ; regexes over paths; git-ignored and dot files are always out
+  :short-title   "<NAME>"                   ; prefixed to each page's <title>, and the brand
+  :colophon      ["Built with " [:a {:href "https://github.com/hyperphor/thirdmind"} "ThirdMind"]]
+  :static-dir    "config/<NAME>/static"     ; files copied into assets/: docs.css from the skill (or your own)
+  :site-css      ["assets/docs.css"]}}

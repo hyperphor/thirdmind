@@ -22,10 +22,13 @@
   (is (= ["Dir" "Dir.docs.x"] (map repo/dir-slug ["" "docs/x"]))))
 
 (deftest repo-site
-  (let [src (tmp-dir "repo-src") out (tmp-dir "repo-out")]
+  (let [src (tmp-dir "repo-src") out (tmp-dir "repo-out") ext (tmp-dir "repo-ext")
+        far (put ext "far.html" "<a href=\"near.html\">n</a>")]
+    (put ext "near.html" "near")
     (try
       (put src "README.md" (str "# Top\n\nSee [the guide](docs/guide.md#setup), [docs](docs/), [data](data/t.ttl),\n"
-                                "[gone](docs/gone.md), [out](../elsewhere.md) and `notes.md`.\n"))
+                                "[gone](docs/gone.md), [out](../elsewhere.md) and `notes.md`.\n\n"
+                                "Far: file://" (.getCanonicalPath far) "\n"))
       (put src "docs/guide.md" "# Guide\n\n## Setup\n\nBack to [top](../README.md); also docs/notes.md.\n\n```\nnotes.md\n```\n")
       (put src "docs/notes.md" "No title here.\n")
       (put src "data/t.ttl" "@prefix x: <x#> .\n")
@@ -43,6 +46,7 @@
           (is (= "@prefix x: <x#> .\n" (slurp (io/file out "files/data/t.ttl"))))
           (is (str/includes? top "class=\"missing\" title=\"no such file: docs/gone.md\""))
           (is (str/includes? top "class=\"missing\" title=\"outside the repo: ../elsewhere.md\""))
+          (is (not-any? #(str/ends-with? (str %) "near.html") (file-seq out)) "a file: link out of the repo isn't copied or crawled")
           (is (str/includes? top "<a class=\"pagelink\" href=\"docs.notes.html\"><code>notes.md</code></a>")
               "a code span naming a page (by unique basename)")
           (is (str/includes? gd "<a class=\"pagelink\" href=\"docs.notes.html\">docs/notes.md</a>") "plain text naming a page")
@@ -65,7 +69,11 @@
                (select-keys (repo/build! src {:page-suffix ".html" :suffix-links? true :exclude ["^private/"]} out)
                             [:written :copied :deleted]))
             "a second build changes nothing"))
-      (finally (run! rm-rf [src out])))))
+      (let [out2 (tmp-dir "repo-out2")]
+        (repo/build! src {:page-suffix ".html" :exclude ["^private/"] :outside-files? true} out2)
+        (is (some #(str/ends-with? (str %) "near.html") (file-seq out2)) "with :outside-files?, copied and crawled")
+        (rm-rf out2))
+      (finally (run! rm-rf [src out ext])))))
 
 (deftest guides
   (let [src (tmp-dir "guides-src") out (tmp-dir "guides-out")
@@ -87,6 +95,11 @@
             guide (page "Guide.start")
             a     (page "a")]
         (is (= {:guides 1 :classified 1 :guide-missing ["gone.md"]} (select-keys r [:guides :classified :guide-missing])))
+        (is (= {:exists? true :unclassified ["README.md" "b.md"] :unknown ["gone.md"] :unguided []}
+               (select-keys (repo/status src {:guides (str gf)}) [:exists? :unclassified :unknown :unguided]))
+            "status: what the guides file is missing")
+        (is (= ["README.md" "a.md" "b.md"] (:unclassified (repo/status src {:guides "no/such.json"})))
+            "status with no guides file yet")
         (is (str/includes? (slurp (io/file out "index.html")) "url=Guides.html") "Guides is the front page")
         (is (str/includes? home "Guide.start.html"))
         (is (str/includes? home "<h3 id=\"kind-design\">Designs") "documents listed by kind")

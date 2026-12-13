@@ -7,7 +7,8 @@
   text (`docs/X.md`, X.md) becomes a link when it names a page. Search, the Index grid and the maps
   work as on a graph's site, and with :suffix-links? the site works opened from disk.
   Settings are the config's :site, as for a graph, with :main-page a path (default README.md) and
-  :exclude regexes over paths (files git ignores, and dot files, are always left out). With :guides,
+  :exclude regexes over paths (files git ignores, and dot files, are always left out); file: links to
+  files outside the repo are left as they are unless :outside-files?. With :guides,
   a JSON file of reading guides and a classification of the files (an LLM's work, see read-guides),
   there are Guides pages too (level 1)."
   (:require [clojure.java.io :as io]
@@ -422,7 +423,7 @@
                                  [:hr]
                                  (into [:div.mdoc.guide]
                                        (for [[sc start] (map vector (:sections g) starts)]
-                                         (list (when (:title sc) [:h2 {:id (heading-id (:title sc))} (md-inline (:title sc))])
+                                         (list (when-not (str/blank? (:title sc)) [:h2 {:id (heading-id (:title sc))} (md-inline (:title sc))])
                                                (md-block (:text sc))
                                                [(if (:track? g) :ol :ul) (when (:track? g) {:start start})
                                                 (for [{:keys [path note]} (:pages sc)] [:li (doc-item site path note)])])))]
@@ -478,6 +479,23 @@
   [page-of ps]
   (sort-by (fn [p] [(if (re-find #"(?i)^readme\.md$" (base-name p)) 0 1) (str/lower-case (:title (page-of p)))]) ps))
 
+(defn status
+  "Where the :guides file stands against repo's markdown files, for keeping it current as they change:
+  :pages, all of them; :unclassified, those with no kind in it; :unknown, paths it names that aren't
+  pages (moved or deleted); :unguided, pages no guide lists. A missing guides file classifies nothing."
+  [repo settings]
+  (let [root   (.getCanonicalFile (io/file repo))
+        paths  (filter md? (repo-files root (concat default-exclude (map re-pattern (:exclude settings)))))
+        page?  (set paths)
+        g      (some-> (:guides settings) io/file (#(when (.isFile ^File %) (read-guides %))))
+        guided (set (mapcat guide-paths (:guides g)))]
+    {:guides       (:guides settings)
+     :exists?      (boolean g)
+     :pages        (vec paths)
+     :unclassified (vec (remove #(get-in g [:pages % "kind"]) paths))
+     :unknown      (vec (sort (distinct (remove page? (concat guided (keys (:pages g)))))))
+     :unguided     (vec (remove guided paths))}))
+
 (defn build!
   "Write the site for the markdown files in repo into out (see render/write!). settings: the config's
   :site; with :guides (a JSON file, see read-guides) also the Guides pages, and :main-page may be
@@ -487,7 +505,7 @@
         all     (repo-files root (concat default-exclude (map re-pattern (:exclude settings))))
         paths   (filter md? all)
         page-of (into {} (for [p paths] [p (load-page root p)]))
-        guides  (some-> (:guides settings) read-guides)
+        guides  (some-> (:guides settings) io/file (#(when (.isFile ^File %) (read-guides %)))) ; none written yet: no Guides
         main    (:main-page settings "README.md")
         home?   (and guides (= main "Guides"))
         _       (when-not (or home? (page-of main)) (throw (ex-info (str "No main page " main " in " root) {})))
@@ -504,8 +522,12 @@
                  :by-href (into {} (for [p paths] [(render/href ctx (page-slug p)) p]))}
         html0   (into {} (for [p paths]
                            [p (->> (markdown->html (:body (page-of p))) (link-refs site p) (link-mentions site p) tidy)]))
-        plan    (files/plan (for [x (vals html0), [_ u] (re-seq #"(?:href|src)=\"(file:[^\"]*)\"" x)]
-                              (str/replace u "&amp;" "&"))
+        ;; file: links out of the repo are left alone (and not crawled) unless :outside-files?
+        mine?   (fn [u] (or (:outside-files? settings)
+                            (some-> (files/file-url-path u) io/file .getCanonicalFile .toPath (.startsWith (.toPath root)))))
+        plan    (files/plan (for [x (vals html0), [_ u] (re-seq #"(?:href|src)=\"(file:[^\"]*)\"" x)
+                                  :let [u (str/replace u "&amp;" "&")] :when (mine? u)]
+                              u)
                             (:linked-files-dir settings "files") root)
         html    (into {} (for [[p x] html0] [p (file-links plan x)]))
         ;; the README nearest above p (in its dir, or an ancestor's for a README)

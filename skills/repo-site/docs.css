@@ -1,0 +1,31 @@
+/* repo-site default: a quiet slate frame and blue links, for doc sites (skills/repo-site) */
+:root {
+    --background: #FFFFFF;
+    --navbar-background: #24303F;
+    --navbar-foreground: #E6EBF1;
+    --footer-background: #24303F;
+    --link: #1F5FBF;
+    --blockquote: #F3F6FA;
+    --blockquote-border: #8CA3BF;
+    --body-face: -apple-system, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif;
+}
+
+.navbar { border-bottom: 3px solid #5B8DD6; }
+.navbar-brand, .navbar-brand:hover { color: #FFFFFF !important; }
+.navbar a { color: #E6EBF1 !important; }
+
+.main a:hover, .sidebar a:hover {
+    color: #123F86 !important;
+    background-color: #EAF1FB;
+    box-shadow: 0 0 0 3px #EAF1FB;
+}
+
+.main ul h1 { font-size: 1.5rem; }
+.main ul h2 { font-size: 1.3rem; }
+.main ul h3 { font-size: 1.15rem; }
+.main > h1, .main h2, .main h3 { color: #24303F; }
+
+.card-header { background-color: #F3F6FA; color: #24303F; }
+
+.footer a { color: #A9C4EE; }
+.footer a:hover { color: #FFFFFF !important; background: none; box-shadow: none; text-decoration: underline; }

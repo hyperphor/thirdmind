@@ -78,6 +78,8 @@
                    with :site :zip, also zipped to that path; with :site :one-file, also written
                    there as one HTML file that opens with a double-click
                    with :repo in place of :graph, a site from that repo's markdown files (no db)
+  | status [--unguided]   (a :repo config) markdown files the :guides file doesn't classify yet, and
+                   paths it names that are gone (skill: skills/repo-site)
   | push [message]   commit and push only the live site dir (to :site :remote, default website)
   | leaks [dir]      unpublished blocks whose text shows in a built page (default the live site)
   build first syncs the db with the graph (building it if missing), unless --no-sync. The first
@@ -128,7 +130,21 @@
 (defn- build-repo!
   "build for a config with :repo: a site from its markdown files (site/repo), no db."
   [cfg cmd more]
-  (when-not (= cmd "build") (println "A :repo config only builds") (System/exit 1))
+  (when-not (#{"build" "status"} cmd) (println "A :repo config only builds (and shows status)") (System/exit 1))
+  (when (= cmd "status")
+    (let [{:keys [guides exists? pages unclassified unknown unguided]} (repo/status (:repo cfg) (:site cfg))
+          show (fn [label ps] (println (str label " (" (count ps) ")")) (doseq [p ps] (println "  " p)))]
+      (println (count pages) "markdown files in" (:repo cfg))
+      (cond (nil? guides)   (println "No :site :guides file set")
+            (not exists?)   (do (println "No guides file yet at" guides)
+                                (show "To classify" pages))
+            :else (do (println "Guides:" guides)
+                      (show "Not classified" unclassified)
+                      (show "Named in the guides but not a page (moved or deleted)" unknown)
+                      (if (some #{"--unguided"} more)
+                        (show "In no guide" unguided)
+                        (println "In no guide:" (count unguided) "(--unguided lists them)")))))
+    (System/exit 0))
   (let [opts (:site cfg)
         out  (or (second (drop-while #(not= "--out" %) more)) (:build-dir opts) "target/site")
         r    (repo/build! (:repo cfg) opts out)]
@@ -137,7 +153,7 @@
     (doseq [p (:guide-missing r)] (println "  guides name no page:" p))))
 
 (defn -main [& args]
-  (when-not (#{"published" "why" "build" "push" "leaks"} (first args))
+  (when-not (#{"published" "why" "build" "push" "leaks" "status"} (first args))
     (println usage)
     (System/exit 1))
   (let [[cmd & more] args

@@ -15,6 +15,7 @@ lein watch | lein serve | lein times   # with no args: graph, db, port etc. from
                                        # a gitignored link to /opt/mt/repos/ammdi/thirdmind.edn
 lein site build demo/config.edn  # the demo graph → target/demo-site
 lein site build config/x.edn     # with :repo "<dir>" in place of :graph: a site from its markdown files
+lein site status config/x.edn    # (a :repo config) files its guides.json doesn't cover; skill: skills/repo-site
 lein blyg publish [--dry-run]    # #blyg items → the site repo's blyg dir (settings: config :blygger)
 lein blyg push                   # commit + push only that dir
 lein blyg mention                # webmentions for stubs now live
@@ -64,6 +65,8 @@ src/clj/hyperphor/thirdmind/
   site/onefile.clj — a built site as one HTML file (:site :one-file): pages, files, search data in a
                      gzipped payload; resources/site/onefile.js shows pages by the URL's hash
 resources/site/map.js — client-side page and site maps (Vega) over graphs/map.json
+skills/repo-site/ — Claude Code skill (linked from ~/.claude/skills): a doc site for any repo, guides.json
+                    written by reading its docs; config template, guides format, docs.css
   site/cli.clj     — `lein site published | why | build | push | leaks` (design/static-site.md)
   ask_claude.clj  — `… #AskClaude` / `#AskClaudePage` → answer nested under a #AskClaude wrapper (claude.clj: API)
 test/resources/graph — fixture graph covering parser edge cases
