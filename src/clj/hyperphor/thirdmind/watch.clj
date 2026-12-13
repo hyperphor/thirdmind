@@ -96,9 +96,9 @@
 (defn blyg-publish!
   "Publish the blyg per config :blygger and :site settings, and push it if anything changed; logs the outcome."
   [{:keys [realm dir site] {:keys [state ids-backup site-repo mount remote author]} :blygger}]
-  (let [site (str site-repo "/" mount)
+  (let [live (str site-repo "/" mount)
         {:keys [status changes report]}
-        (blyg/publish! {:realm realm :graph dir :site site :state state :live site :out site
+        (blyg/publish! {:realm realm :graph dir :site site :state state :live live :out live
                         :ids-backup ids-backup :skip-unchanged? true :author author})]
     (log "blyg publish:" (name status) (if (= status :unchanged) "" (blyg/change-counts changes)))
     (doseq [[uri why] (:skipped report)] (log "blyg: skipped" uri "-" why))
