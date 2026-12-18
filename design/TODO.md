@@ -1,11 +1,15 @@
-# IDEA
-#define #AMMDIShare 
-   #meaning <english>
-   #code <code>
-   
-THis is [[claude-defun]] in a hypertext context.
+# BUG
+Visualization on AMMDI/Quantified not working
 
-<continued in ammdi/DefineAgent>
+Probablyd didn't get ported from goddinpotty? Fix
+
+# Intelligent Web Monitoring
+- keeps track of browser history
+- figures out work-clusters
+- makes them avaialable in some way: 
+ say, by adding guide pages as in That Other Use Case.
+ 
+ This seems like such a simple and obvious idea I'm surprised if it doesn't exist. Doesn't matter though.
 
 # IDEA
 Automatic linking! Named entity (page) recognition etc. Stupid to have to do this by hand all the time
