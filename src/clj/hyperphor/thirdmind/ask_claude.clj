@@ -152,11 +152,11 @@
                        (vec (concat (subvec ls 0 end) new (subvec (vec ls) (subtree-end lines blocks b))))))))))
 
 (defn- error-text
-  "e's message, with its root cause's when that differs (\"Request failed: timeout\")."
+  "e's message, with its root cause's when that adds something (\"Request failed: timeout\")."
   [^Throwable e]
   (let [root (last (take-while some? (iterate #(.getCause ^Throwable %) e)))
         msg  #(or (ex-message %) (.getSimpleName (class %)))]
-    (if (identical? root e) (msg e) (str (msg e) ": " (msg root)))))
+    (if (or (identical? root e) (str/includes? (msg e) (msg root))) (msg e) (str (msg e) ": " (msg root)))))
 
 (defn- blank-only? [kids] (every? #(str/blank? (:content %)) kids))
 (defn- thinking-only? [kids] (and (= 1 (count kids)) (= thinking (:content (first kids)))))

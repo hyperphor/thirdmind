@@ -17,7 +17,7 @@
                  [org.clojure/data.json "2.5.2"]
                  [hiccup "2.0.0"]
                  [http-kit "2.8.0"]
-                 [com.hyperphor/ellum "0.1.7"]]
+                 [com.hyperphor/ellum "0.1.8"]]
   :source-paths ["src/clj"]
   :test-paths ["test/clj"]
   :resource-paths ["resources"]

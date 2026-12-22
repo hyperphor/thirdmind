@@ -23,13 +23,38 @@
   []
   (not (false? (plugin "webAccess"))))
 
+(defn- key-source
+  "Where the API key comes from, for error messages: the env var or the plugin settings, and the key's
+  first and last few characters."
+  []
+  (let [env (System/getenv "ANTHROPIC_API_KEY")
+        k   (or env (plugin "apiKey"))
+        tag (when (and k (> (count k) 16)) (str " " (subs k 0 10) "…" (subs k (- (count k) 4))))]
+    (cond env (str "ANTHROPIC_API_KEY" tag)
+          k   (str "apiKey in " plugin-settings tag)
+          :else "no key set")))
+
+(defn- complete
+  "llm/complete, with an error status explained: the API's own message (ellum puts it in the exception's
+  message), and for an authentication error, which key was sent."
+  [req]
+  (try
+    (llm/complete req)
+    (catch clojure.lang.ExceptionInfo e
+      (let [{:keys [type status]} (ex-data e)]
+        (if (= type :http-error)
+          (throw (ex-info (str (ex-message e)
+                               (when (#{401 403} status) (str " — key: " (key-source))))
+                          (ex-data e) e))
+          (throw e))))))
+
 (defn ask
   "Send prompt to Claude (with web search/fetch); returns the answer text. Throws on refusal, an empty
-  answer, or a timeout. log, if given, gets a line per API round."
+  answer, an error status (with the API's message) or a timeout. log, if given, gets a line per API round."
   [^String prompt & [log]]
   (let [log    (or log (fn [& _]))
         system (not-empty (plugin "systemPrompt"))
-        resp   (llm/complete
+        resp   (complete
                 {:provider     :anthropic
                  :messages     [{:role :user :content prompt}]
                  :model        (or (System/getenv "THIRDMIND_CLAUDE_MODEL") default-model)
