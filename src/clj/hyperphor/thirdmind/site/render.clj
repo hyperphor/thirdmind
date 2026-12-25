@@ -112,9 +112,12 @@
   (if-let [href (some-> (:linked ctx) deref :href)]
     (str/replace html #"(href|src)=\"(file:[^\"]*)\""
                  (fn [[m attr url]]
-                   (if-let [h (href (str/replace url "&amp;" "&"))]
-                     (str attr "=\"" (r/escape h) "\"")
-                     m)))
+                   ;; a ?query or #fragment is not part of the file's name: look up the file, keep the tail
+                   (let [u (str/replace url "&amp;" "&")
+                         [_ base tail] (re-matches #"(?s)([^?#]*)([?#].*)?" u)]
+                     (if-let [h (href base)]
+                       (str attr "=\"" (r/escape (str h tail)) "\"")
+                       m))))
     html))
 
 (defn- site-html
@@ -129,8 +132,12 @@
                (str "<span>" inner "</span>")
                (str "<div>" html "</div>"))]
     (-> (file-links ctx (embed-tweets (:tweets ctx {}) html))
-        (str/replace #"(src|href)=\"/assets/" "$1=\"assets/")
+        (str/replace #"(src|href)=\"(?:/|\.\./)assets/" "$1=\"assets/")
+        ;; an image already inside a link (raw <a href=..><img src=assets/..></a>, a clickable thumbnail)
+        ;; keeps that link; the rest open full size
+        (str/replace #"(<a [^>]*>)\s*<img src=\"(assets/[^\"]*)\"" "$1<img data-in-link=\"1\" src=\"$2\"")
         (str/replace #"<img src=\"(assets/[^\"]*)\"([^>]*)>" "<a class=\"imga\" href=\"$1\" target=\"_image\"><img src=\"$1\"$2></a>")
+        (str/replace #"<img data-in-link=\"1\" src=" "<img src=")
         (str/replace #"<a href=\"(https?:[^\"]*)\"" "<a class=\"external\" href=\"$1\" target=\"_blank\""))))
 
 (defn- children-of [{:keys [blocks shown?]} page]
@@ -467,7 +474,7 @@
 (defn index-html [ctx]
   (str (h/html [:meta {:http-equiv "refresh" :content (str "0; url=" (href ctx (main-slug ctx)))}])))
 
-(def ^:private asset-ref-re #"\]\(\.\./assets/([^)\n]+)\)")
+(def ^:private asset-ref-re #"(?:\]\(|src=\")\.\./assets/([^)\n\"]+)[)\"]")
 
 (defn image-files
   "Graph asset paths (under assets/) that published blocks reference."
